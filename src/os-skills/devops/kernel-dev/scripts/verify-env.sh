@@ -137,7 +137,7 @@ if command -v gcc &>/dev/null; then
     fi
     
     # Check GCC plugin support (optional)
-    if [ -d "$(gcc -print-file-name=plugin)" ]; then
+    if PLUGIN_DIR=$(gcc -print-file-name=plugin 2>/dev/null) && [[ "$PLUGIN_DIR" = /* ]] && [ -d "$PLUGIN_DIR" ]; then
         check_pass "GCC plugins available"
     else
         check_warn "GCC plugins not found (optional)"
@@ -201,7 +201,14 @@ echo ""
 
 # Step 7: Kernel Headers
 echo -e "${BLUE}Step 7: Kernel Headers${NC}"
-HEADER_COUNT=$(ls /usr/include/linux/*.h 2>/dev/null | wc -l)
+HEADER_COUNT=0
+shopt -s nullglob
+for header in /usr/include/linux/*.h; do
+    if [ -f "$header" ]; then
+        ((HEADER_COUNT++))
+    fi
+done
+shopt -u nullglob
 if [ "$HEADER_COUNT" -gt 0 ]; then
     check_pass "Kernel headers installed ($HEADER_COUNT files)"
 else
@@ -238,9 +245,9 @@ obj-m += test_module.o
 KERNEL_DIR := /lib/modules/$(shell uname -r)/build
 PWD := $(shell pwd)
 all:
-	make -C $(KERNEL_DIR) M=$(PWD) modules 2>&1
+	make -C "$(KERNEL_DIR)" M="$(PWD)" modules 2>&1
 clean:
-	make -C $(KERNEL_DIR) M=$(PWD) clean
+	make -C "$(KERNEL_DIR)" M="$(PWD)" clean
 EOF
 
         make -s > /dev/null 2>&1 || exit 2
