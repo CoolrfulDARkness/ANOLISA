@@ -15,7 +15,7 @@ NC='\033[0m'
 
 # Parse arguments
 MODULE_NAME="${1:?Usage: $0 <module_name> [module_params...]}"
-if [[ ! "$MODULE_NAME" =~ ^[A-Za-z0-9_-]+$ ]]; then
+if [[ ! "$MODULE_NAME" =~ ^[A-Za-z0-9_][A-Za-z0-9_-]*$ ]]; then
     echo -e "${RED}✗ Invalid module name: $MODULE_NAME${NC}" >&2
     exit 1
 fi
@@ -133,9 +133,25 @@ else
 fi
 echo ""
 
+show_module_dmesg() {
+    local limit="$1"
+    dmesg | awk -v mod="$MODULE_NAME" -v kmod="$KERNEL_MODULE_NAME" '
+        BEGIN {
+            m = tolower(mod)
+            km = tolower(kmod)
+            p1 = "(^|[^a-z0-9_-])" m "([^a-z0-9_-]|$)"
+            p2 = "(^|[^a-z0-9_-])" km "([^a-z0-9_-]|$)"
+        }
+        {
+            l = tolower($0)
+            if (l ~ p1 || (km != m && l ~ p2)) print
+        }
+    ' | tail -n "$limit" | grep . || echo "No logs found"
+}
+
 # View kernel logs
 echo -e "${BLUE}Step 6: Kernel Logs (dmesg)${NC}"
-dmesg | tail -10 | grep -i "$MODULE_NAME" || echo "No logs found"
+show_module_dmesg 10
 echo ""
 
 # Test duration
@@ -162,7 +178,7 @@ echo ""
 
 # Final kernel logs
 echo -e "${BLUE}Step 10: Final Kernel Logs${NC}"
-dmesg | tail -5 | grep -i "$MODULE_NAME" || echo "No logs found"
+show_module_dmesg 5
 echo ""
 
 # Summary
