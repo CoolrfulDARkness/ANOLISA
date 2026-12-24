@@ -1128,6 +1128,38 @@ def verify_installation(config_path: str | Path | None = None):
         log("\n✅ Setup complete!")
 
 
+def _load_config_yaml(path: Path):
+    """Load a YAML config file, rejecting repeated keys within a mapping."""
+    import yaml
+
+    class _UniqueKeyLoader(yaml.SafeLoader):
+        """SafeLoader that rejects repeated keys, of which PyYAML keeps only the last."""
+
+        def compose_mapping_node(self, anchor: str | None) -> yaml.MappingNode:
+            # Check before merge keys are expanded: overriding an inherited key is valid.
+            node = super().compose_mapping_node(anchor)
+            first_lines: dict[object, int] = {}
+            for key_node, _ in node.value:
+                if key_node.tag == "tag:yaml.org,2002:merge" or not isinstance(key_node, yaml.ScalarNode):
+                    continue
+                if key_node.tag == "tag:yaml.org,2002:value":
+                    key = key_node.value
+                else:
+                    key = self.construct_object(key_node)
+                line, column = key_node.start_mark.line + 1, key_node.start_mark.column + 1
+                if key in first_lines:
+                    # Leave the key out: it may hold private data.
+                    raise yaml.YAMLError(
+                        f"duplicate key at line {line}, column {column} "
+                        f"(first used at line {first_lines[key]})"
+                    )
+                first_lines[key] = line
+            return node
+
+    with open(path, encoding="utf-8") as f:
+        return yaml.load(f, Loader=_UniqueKeyLoader)
+
+
 def run_check_mode(config_path: str | Path | None = None):
     """Read-only environment validation: pass = ce-runner batch will work.
 
@@ -1385,9 +1417,7 @@ def run_check_mode(config_path: str | Path | None = None):
         errors.append(f"{cfg_path} not found. Fix: python scripts/configure_model.py --api-key sk-XXX")
     else:
         try:
-            import yaml as _yaml
-            with open(cfg_path, encoding="utf-8") as f:
-                loaded_yaml = _yaml.safe_load(f)
+            loaded_yaml = _load_config_yaml(cfg_path)
             if loaded_yaml is None:
                 data = {}
             elif not isinstance(loaded_yaml, dict):

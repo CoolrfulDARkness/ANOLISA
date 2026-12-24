@@ -36,6 +36,38 @@ import re
 import sys
 from pathlib import Path
 
+try:
+    import yaml
+except ImportError:
+    print("[ERROR] pyyaml required; install with: pip install pyyaml")
+    sys.exit(1)
+
+
+class _UniqueKeyLoader(yaml.SafeLoader):
+    """SafeLoader that rejects repeated keys, of which PyYAML keeps only the last."""
+
+    def compose_mapping_node(self, anchor: str | None) -> yaml.MappingNode:
+        # Check before merge keys are expanded: overriding an inherited key is valid.
+        node = super().compose_mapping_node(anchor)
+        first_lines: dict[object, int] = {}
+        for key_node, _ in node.value:
+            if key_node.tag == "tag:yaml.org,2002:merge" or not isinstance(key_node, yaml.ScalarNode):
+                continue
+            if key_node.tag == "tag:yaml.org,2002:value":
+                key = key_node.value
+            else:
+                key = self.construct_object(key_node)
+            line, column = key_node.start_mark.line + 1, key_node.start_mark.column + 1
+            if key in first_lines:
+                # Leave the key out: it may hold private data.
+                raise yaml.YAMLError(
+                    f"duplicate key at line {line}, column {column} "
+                    f"(first used at line {first_lines[key]})"
+                )
+            first_lines[key] = line
+        return node
+
+
 # Phrases emitted by text-only models or image-stripping proxies that refuse
 # vision inputs without echoing the exact ``NO_IMAGE`` token.
 _NO_VISION_PATTERNS = (
@@ -181,11 +213,6 @@ def _validate_optional_cli_value(flag: str, value: str | None) -> str | None:
 def _load_config_yaml(config_path: str | Path) -> dict:
     """Load judge config from a claw-eval config YAML file."""
     try:
-        import yaml
-    except ImportError:
-        print("[ERROR] pyyaml required; install with: pip install pyyaml")
-        sys.exit(1)
-    try:
         resolved = _expand_config_path(config_path)
     except ValueError as exc:
         print(f"[ERROR] {exc}")
@@ -195,7 +222,7 @@ def _load_config_yaml(config_path: str | Path) -> dict:
             print(f"[ERROR] Config path is a directory: {resolved}")
             sys.exit(1)
         with open(resolved, encoding="utf-8") as f:
-            data = yaml.safe_load(f)
+            data = yaml.load(f, Loader=_UniqueKeyLoader)
     except (OSError, UnicodeDecodeError, yaml.YAMLError) as exc:
         print(f"[ERROR] Failed to load config {resolved}: {exc}")
         sys.exit(1)
