@@ -286,6 +286,9 @@ export async function handleDelete(
   if (!ws) {
     return { text: "No workspace path available", isError: true };
   }
+  if (/[\x00-\x1f\x7f]/.test(ws)) {
+    return { text: "workspace must not contain NUL or control characters", isError: true };
+  }
   if (!workspace) {
     const workspaceError = defaultWorkspaceError();
     if (workspaceError) return { text: workspaceError, isError: true };
@@ -581,6 +584,9 @@ export async function handleConfig(
         // break would install everything after it as an independent cron
         // entry (see cron.ts buildCronLine).
         return { text: "workspace must be a single-line path or registered workspace ID", isError: true };
+      }
+      if (/[\x00-\x1f\x7f]/.test(value)) {
+        return { text: "workspace must not contain NUL or control characters", isError: true };
       }
       if (workspaceUpdateInProgress || pluginState.workspaceSetup) {
         return { text: WORKSPACE_UPDATE_BUSY, isError: true };

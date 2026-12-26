@@ -309,6 +309,11 @@ export class CommandExecutor {
     { requireAbsolutePathOrId = false } = {},
   ): Promise<string> {
     const configHint = "Use an absolute path or a registered workspace ID.";
+    if (/[\x00-\x1f\x7f]/.test(workspace)) {
+      throw new Error(
+        `Cannot resolve workspace ${JSON.stringify(workspace)}: workspace path contains NUL or control characters.`,
+      );
+    }
     // Mirror the CLI's ID-or-path distinction; a local directory with the
     // same name must not override the daemon's ID lookup. Dot entries are paths.
     if (isWorkspacePathSelector(workspace)) {

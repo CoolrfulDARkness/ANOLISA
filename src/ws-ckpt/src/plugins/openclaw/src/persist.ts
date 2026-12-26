@@ -24,7 +24,15 @@ export function loadPersistedConfig(): Partial<PluginConfig> {
     if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) return {};
     const result: Partial<PluginConfig> = {};
     if (typeof parsed.autoCheckpoint === "boolean") result.autoCheckpoint = parsed.autoCheckpoint;
-    if (typeof parsed.workspace === "string") result.workspace = parsed.workspace;
+    if (typeof parsed.workspace === "string") {
+      if (/[\x00-\x1f\x7f]/.test(parsed.workspace)) {
+        console.warn(
+          `[ws-ckpt] Ignoring invalid workspace configuration containing NUL or control characters in ${p}`,
+        );
+      } else {
+        result.workspace = parsed.workspace;
+      }
+    }
     if (Array.isArray(parsed.cronSchedules)) {
       const strings: string[] = [];
       const skipped: unknown[] = [];

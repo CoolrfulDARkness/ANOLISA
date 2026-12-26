@@ -581,6 +581,16 @@ describe("handlers — explicit workspace", () => {
     expect(r.text).toContain("No workspace");
   });
 
+  it.each(["/tmp/a\u0000b", "/tmp/a\u0007b", "/tmp/a\u007fb"])(
+    "delete rejects explicit workspace containing control characters (%j) before calling the CLI",
+    async (workspace) => {
+      const r = await handleDelete("snap1", workspace);
+      expect(r.isError).toBe(true);
+      expect(r.text).toContain("NUL or control characters");
+      expect(promisifiedMock).not.toHaveBeenCalled();
+    },
+  );
+
   it.each([
     { workspace: "/ws", active: "/ws", deletedId: "active-id", evicts: true },
     { workspace: "active-id", active: "/ws", deletedId: "active-id", evicts: true },
@@ -1175,6 +1185,30 @@ describe("handleConfig", () => {
     persistSpy.mockRestore();
     syncSpy.mockRestore();
   });
+
+  it.each(["/tmp/a\u0000b", "\u0000", "/tmp/a\u0007b", "/tmp/a\u007fb", "/tmp/a\tb"])(
+    "update workspace rejects control characters %j without side effects",
+    async (workspace) => {
+      const migrateSpy = vi.spyOn(CrontabManager, "migrate").mockResolvedValue([]);
+      const persistSpy = vi.spyOn(await import("../persist.js"), "persistConfig").mockReturnValue("");
+      const schedules = ["0 * * * *"];
+      pluginState.resolvedConfig!.cronSchedules = schedules;
+      try {
+        const r = await handleConfig("update", "workspace", workspace);
+        expect(r.isError).toBe(true);
+        expect(r.text).toContain("NUL or control characters");
+        expect(pluginState.resolvedConfig!.workspace).toBe("/ws");
+        expect(pluginState.resolvedConfig!.cronSchedules).toEqual(schedules);
+        expect(pluginState.workspaceSetup).toBeNull();
+        expect(persistSpy).not.toHaveBeenCalled();
+        expect(migrateSpy).not.toHaveBeenCalled();
+        expect(promisifiedMock).not.toHaveBeenCalled();
+      } finally {
+        migrateSpy.mockRestore();
+        persistSpy.mockRestore();
+      }
+    },
+  );
 });
 
 // ---------------------------------------------------------------------------
@@ -1274,4 +1308,18 @@ describe("handleRollback — numAncestors", () => {
     expect(migrateSpy).not.toHaveBeenCalled();
     migrateSpy.mockRestore();
   });
+});
+
+describe("CommandExecutor.resolveWorkspacePath — control characters", () => {
+  it.each(["/tmp/a\u0000b", "\u0000", "/tmp/a\u0007b", "/tmp/a\u007fb", "/tmp/a\tb"])(
+    "rejects selector %j before querying the daemon",
+    async (selector) => {
+      vi.clearAllMocks();
+      const exec = new CommandExecutor();
+      await expect(exec.resolveWorkspacePath(selector)).rejects.toThrow(/NUL or control characters/);
+      await expect(exec.resolveWorkspacePath(selector, { requireAbsolutePathOrId: true }))
+        .rejects.toThrow(/NUL or control characters/);
+      expect(promisifiedMock).not.toHaveBeenCalled();
+    },
+  );
 });

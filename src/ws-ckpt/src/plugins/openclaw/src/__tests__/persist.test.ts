@@ -64,6 +64,25 @@ describe("loadPersistedConfig", () => {
     expect(cfg.workspace).toBeUndefined();
   });
 
+  it.each(["/tmp/a\u0000b", "/tmp/a\u0007b", "/tmp/a\u007fb", "/tmp/a\tb"])(
+    "ignores persisted workspace containing control characters (%j)",
+    (workspace) => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      try {
+        mockExistsSync.mockReturnValue(true);
+        mockReadFileSync.mockReturnValue(JSON.stringify({ autoCheckpoint: true, workspace }));
+        const cfg = loadPersistedConfig();
+        expect(cfg.workspace).toBeUndefined();
+        expect(cfg.autoCheckpoint).toBe(true);
+        expect(warn).toHaveBeenCalledWith(
+          expect.stringContaining("Ignoring invalid workspace configuration containing NUL or control characters"),
+        );
+      } finally {
+        warn.mockRestore();
+      }
+    },
+  );
+
   it("returns empty for non-object JSON", () => {
     mockExistsSync.mockReturnValue(true);
     mockReadFileSync.mockReturnValue('"string"');
