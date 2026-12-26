@@ -522,6 +522,15 @@ export async function handleConfig(
         };
       }
 
+      // A zero duration parses as Age { secs: 0 }, which the daemon treats as
+      // disabled even though the CLI update succeeds with a warning.
+      if (/^\+?0+[smhdwSMHDW]$/.test(duration)) {
+        return {
+          text: 'maxSnapshotsDuration must be greater than zero, e.g. 7d. Use "unset" to disable auto-cleanup.',
+          isError: true,
+        };
+      }
+
       const cmd = new CommandExecutor();
       const result = await cmd.config(undefined, { enableAutoCleanup: true, autoCleanupKeep: duration });
       if (result.exitCode !== 0) {

@@ -594,11 +594,23 @@ def handle_ws_ckpt_config(args: Dict[str, Any], **_kwargs) -> str:
                 return _err("maxSnapshotsNum must be a positive integer")
             keep = str(num)
         else:
+            if not value:
+                return _err(
+                    'maxSnapshotsDuration requires a value '
+                    '(e.g. "7d", "24h", or "unset" to restore inherit-global)'
+                )
             # The CLI interprets a unitless integer as a snapshot count.
             if re.fullmatch(r"\+?[0-9]+", value):
                 return _err(
                     "maxSnapshotsDuration requires a duration unit (s/m/h/d/w), "
                     "e.g. 7d. Use maxSnapshotsNum for a snapshot count."
+                )
+            # A zero duration parses as Age { secs: 0 }, which the daemon treats
+            # as disabled even though the CLI update succeeds with a warning.
+            if re.fullmatch(r"\+?0+[smhdwSMHDW]", value):
+                return _err(
+                    "maxSnapshotsDuration must be greater than zero, e.g. 7d. "
+                    'Use "unset" to disable auto-cleanup.'
                 )
             keep = value
 
