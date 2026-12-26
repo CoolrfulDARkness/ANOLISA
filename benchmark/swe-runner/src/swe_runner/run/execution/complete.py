@@ -34,8 +34,11 @@ def complete_instance_run(
     output_store: RunOutputStore | None = None,
 ) -> InstanceResult:
     """Extract the final patch, save outputs, and clean up prepared resources."""
-    resolved_output_dir = resolve_directory_path(output_dir, label="output_dir")
-    store = output_store if output_store is not None else RunOutputStore(resolved_output_dir)
+    store = (
+        output_store
+        if output_store is not None
+        else RunOutputStore(resolve_directory_path(output_dir, label="output_dir"))
+    )
     result = finalize_instance_result(agent_name=agent_name, prepared=prepared, agent_result=agent_result)
     store.save_instance_result(result)
     return result
