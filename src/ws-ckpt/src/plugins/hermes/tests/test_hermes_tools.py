@@ -304,6 +304,39 @@ class TestHandlers:
         mock_cwd_guard.assert_not_called()
         mock_cmd.assert_not_called()
 
+    @pytest.mark.parametrize(
+        ("handler", "args", "field"),
+        [
+            (handle_ws_ckpt_checkpoint, {"id": "snap1", "message": 5}, "message"),
+            (handle_ws_ckpt_checkpoint, {"id": "snap1", "message": ["m"]}, "message"),
+            (handle_ws_ckpt_rollback, {"target": 123}, "target"),
+            (handle_ws_ckpt_rollback, {"target": True}, "target"),
+            (handle_ws_ckpt_diff, {"from": 1}, "from"),
+            (handle_ws_ckpt_diff, {"from": "snap1", "to": 2}, "to"),
+            (handle_ws_ckpt_delete, {"snapshot": 1}, "snapshot"),
+            (handle_ws_ckpt_config, {"action": "update", "key": 7, "value": "x"}, "key"),
+            (handle_ws_ckpt_config, {"action": "update", "key": ["k"], "value": "x"}, "key"),
+        ],
+    )
+    def test_remaining_string_args_reject_non_strings(self, handler, args, field):
+        with (
+            patch("hermes.tools._require_workspace", return_value=("/ws", None)) as mock_ws,
+            patch("hermes.tools._resolve_workspace", return_value=("/ws", None)) as mock_resolve,
+            patch("hermes.tools._resolve_and_check_workspace_cwd", return_value=("/ws", None)) as mock_cwd,
+            patch("hermes.tools._run_ws_ckpt_cmd", return_value=(True, "ok")) as mock_cmd,
+            patch("hermes.tools.get_manager") as mock_mgr,
+            patch("hermes.tools._persist_plugin_yaml", return_value="") as mock_persist,
+        ):
+            result = json.loads(handler(args))
+
+        assert result == {"success": False, "error": f"'{field}' must be a string"}
+        mock_ws.assert_not_called()
+        mock_resolve.assert_not_called()
+        mock_cwd.assert_not_called()
+        mock_cmd.assert_not_called()
+        mock_mgr.assert_not_called()
+        mock_persist.assert_not_called()
+
     def test_rollback_missing_target(self):
         result = json.loads(handle_ws_ckpt_rollback({}))
         assert result["success"] is False
@@ -552,6 +585,11 @@ class TestResolveWorkspace:
         ws, err = _resolve_workspace({})
         assert ws == ""
         assert err is not None
+
+    def test_non_string_workspace_rejected(self):
+        ws, err = _resolve_workspace({"workspace": 123})
+        assert ws == ""
+        assert json.loads(err) == {"success": False, "error": "'workspace' must be a string"}
 
 
 class TestRejectIfCwdInsideWorkspace:

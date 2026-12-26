@@ -211,6 +211,14 @@ def _err(msg: str) -> str:
     return _json({"success": False, "error": msg})
 
 
+def _string_arg(args: Dict[str, Any], key: str) -> Tuple[str, Optional[str]]:
+    """Return a stripped string argument, or a structured error for non-strings."""
+    value = args.get(key, "")
+    if not isinstance(value, str):
+        return "", _err(f"'{key}' must be a string")
+    return value.strip(), None
+
+
 # ---------------------------------------------------------------------------
 # Runtime gate
 # ---------------------------------------------------------------------------
@@ -545,7 +553,9 @@ def handle_ws_ckpt_config(args: Dict[str, Any], **_kwargs) -> str:
     if action not in ("update", "set"):
         return _err(f'Unknown action: {action}. Use "view" or "update".')
 
-    key = (args.get("key") or "").strip()
+    key, key_err = _string_arg(args, "key")
+    if key_err:
+        return key_err
     value = args.get("value")
     if not key:
         return _err(
@@ -780,10 +790,9 @@ def _persist_plugin_yaml(**fields: Any) -> str:
 
 def _resolve_workspace(args: Dict[str, Any]) -> Tuple[str, Optional[str]]:
     """Resolve workspace from args (explicit override) or config (fallback)."""
-    explicit = args.get("workspace", "")
-    if not isinstance(explicit, str):
-        return "", _err("'workspace' must be a string")
-    explicit = explicit.strip()
+    explicit, explicit_err = _string_arg(args, "workspace")
+    if explicit_err:
+        return "", explicit_err
     if explicit:
         return explicit, None
     return _require_workspace()
@@ -791,12 +800,15 @@ def _resolve_workspace(args: Dict[str, Any]) -> Tuple[str, Optional[str]]:
 
 def handle_ws_ckpt_checkpoint(args: Dict[str, Any], **_kwargs) -> str:
     """Handle ws-ckpt-checkpoint tool call."""
-    snapshot_id = args.get("id", "")
-    if not isinstance(snapshot_id, str):
-        return _err("'id' must be a string")
-    snapshot_id = snapshot_id.strip()
+    snapshot_id, id_err = _string_arg(args, "id")
+    if id_err:
+        return id_err
     if not snapshot_id:
         return _err("'id' is required")
+    message, message_err = _string_arg(args, "message")
+    if message_err:
+        return message_err
+    message = message or "manual checkpoint"
 
     workspace, ws_err = _resolve_workspace(args)
     if ws_err:
@@ -804,8 +816,6 @@ def handle_ws_ckpt_checkpoint(args: Dict[str, Any], **_kwargs) -> str:
     _, rejection = _resolve_and_check_workspace_cwd(workspace)
     if rejection:
         return rejection
-
-    message = (args.get("message") or "").strip() or "manual checkpoint"
 
     cmd = [
         "ws-ckpt",
@@ -822,7 +832,9 @@ def handle_ws_ckpt_rollback(
     args: Dict[str, Any], session_id: str = "", **_kwargs: Any
 ) -> str:
     """Handle ws-ckpt-rollback tool call."""
-    target = (args.get("target") or "").strip()
+    target, target_err = _string_arg(args, "target")
+    if target_err:
+        return target_err
     num_ancestors = args.get("num_ancestors")
     preview_arg = args.get("preview", False)
     if isinstance(preview_arg, str):
@@ -947,8 +959,12 @@ def handle_ws_ckpt_list(args: Dict[str, Any], **_kwargs) -> str:
 
 def handle_ws_ckpt_diff(args: Dict[str, Any], **_kwargs) -> str:
     """Handle ws-ckpt-diff tool call."""
-    from_id = (args.get("from") or "").strip()
-    to_id = (args.get("to") or "").strip()
+    from_id, from_err = _string_arg(args, "from")
+    if from_err:
+        return from_err
+    to_id, to_err = _string_arg(args, "to")
+    if to_err:
+        return to_err
     if not from_id:
         return _err("'from' is required")
 
@@ -969,7 +985,9 @@ def handle_ws_ckpt_diff(args: Dict[str, Any], **_kwargs) -> str:
 
 def handle_ws_ckpt_delete(args: Dict[str, Any], **_kwargs) -> str:
     """Handle ws-ckpt-delete tool call."""
-    snapshot = (args.get("snapshot") or "").strip()
+    snapshot, snapshot_err = _string_arg(args, "snapshot")
+    if snapshot_err:
+        return snapshot_err
     if not snapshot:
         return _err("'snapshot' is required")
 
