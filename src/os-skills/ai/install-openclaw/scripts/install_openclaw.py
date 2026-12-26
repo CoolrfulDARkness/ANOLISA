@@ -1956,21 +1956,37 @@ _NODE_RUNTIME_NAMES = frozenset({"node", "nodejs"})
 _NODE_VALUE_FLAGS = frozenset(
     {
         "-C",
+        "--allow-fs-read",
+        "--allow-fs-write",
         "--conditions",
+        "--cpu-prof-dir",
+        "--cpu-prof-interval",
+        "--cpu-prof-name",
+        "--debug-port",
         "--diagnostic-dir",
         "--disable-proto",
+        "--disable-warning",
         "--dns-result-order",
         "--env-file",
         "--env-file-if-exists",
+        "--experimental-config-file",
+        "--experimental-default-type",
         "--experimental-loader",
+        "--experimental-test-isolation",
+        "--heap-prof-dir",
+        "--heap-prof-interval",
+        "--heap-prof-name",
         "--heapsnapshot-near-heap-limit",
         "--heapsnapshot-signal",
         "--icu-data-dir",
         "--import",
         "--input-type",
+        "--inspect-port",
         "--inspect-publish-uid",
         "--loader",
+        "--localstorage-file",
         "--max-http-header-size",
+        "--network-family-autoselection-attempt-timeout",
         "--openssl-config",
         "-r",
         "--require",
@@ -1979,13 +1995,66 @@ _NODE_VALUE_FLAGS = frozenset(
         "--report-directory",
         "--report-filename",
         "--report-signal",
+        "--secure-heap",
+        "--secure-heap-min",
+        "--snapshot-blob",
+        "--test-concurrency",
+        "--test-coverage-branches",
+        "--test-coverage-exclude",
+        "--test-coverage-functions",
+        "--test-coverage-include",
+        "--test-coverage-lines",
+        "--test-name-pattern",
+        "--test-reporter",
+        "--test-reporter-destination",
+        "--test-shard",
+        "--test-skip-pattern",
+        "--test-timeout",
         "--title",
         "--tls-cipher-list",
+        "--tls-keylog",
+        "--trace-event-categories",
+        "--trace-event-file-pattern",
+        "--trace-require-module",
         "--unhandled-rejections",
         "--use-largepages",
+        "--v8-pool-size",
+        "--watch-path",
     }
 )
-_NODE_INLINE_CODE_FLAGS = frozenset({"-e", "--eval", "-p", "--print", "-c", "--check"})
+_NODE_NO_SCRIPT_FLAGS = frozenset(
+    {
+        "-e",
+        "--eval",
+        "-p",
+        "--print",
+        "-c",
+        "--check",
+        "--run",
+        "--test",
+        "--build-snapshot",
+        "--build-snapshot-config",
+        "--experimental-sea-config",
+    }
+)
+_NODE_NO_SCRIPT_PREFIXES = (
+    "--eval=",
+    "--print=",
+    "--check=",
+    "--run=",
+    "--test=",
+    "--build-snapshot=",
+    "--build-snapshot-config=",
+    "--experimental-sea-config=",
+)
+
+
+def _split_env_command_tokens(tokens, idx, value):
+    try:
+        extra = shlex.split(value)
+    except ValueError:
+        extra = value.split()
+    return tokens[:idx] + extra + tokens[idx + 1 :]
 
 
 def _is_openclaw_node_script(script):
@@ -2022,15 +2091,19 @@ def is_openclaw_listener_command(command):
             if tok == "--":
                 idx += 1
                 break
-            if tok in ("-S", "--split-string") and not split_used:
+            if not split_used and tok in ("-S", "--split-string"):
                 split_used = True
                 idx += 1
                 if idx < len(tokens):
-                    try:
-                        extra = shlex.split(tokens[idx])
-                    except ValueError:
-                        extra = tokens[idx].split()
-                    tokens = tokens[:idx] + extra + tokens[idx + 1 :]
+                    tokens = _split_env_command_tokens(tokens, idx, tokens[idx])
+                continue
+            if not split_used and tok.startswith("--split-string="):
+                split_used = True
+                tokens = _split_env_command_tokens(tokens, idx, tok.split("=", 1)[1])
+                continue
+            if not split_used and tok.startswith("-S") and len(tok) > 2:
+                split_used = True
+                tokens = _split_env_command_tokens(tokens, idx, tok[2:])
                 continue
             if tok in ("-u", "--unset", "-C", "--chdir", "-P"):
                 idx += 2
@@ -2055,7 +2128,7 @@ def is_openclaw_listener_command(command):
             if tok == "--":
                 j += 1
                 break
-            if tok in _NODE_INLINE_CODE_FLAGS or tok.startswith(("--eval=", "--print=")):
+            if tok in _NODE_NO_SCRIPT_FLAGS or tok.startswith(_NODE_NO_SCRIPT_PREFIXES):
                 return False
             if tok in _NODE_VALUE_FLAGS:
                 j += 2
