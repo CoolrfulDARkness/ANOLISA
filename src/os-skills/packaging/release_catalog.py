@@ -18,8 +18,8 @@ NAME = re.compile(
 SOURCE = re.compile(
     r"""(?m)^[ \t]*source[ \t]*=[ \t]*["']\{datadir\}/skills/([A-Za-z0-9][A-Za-z0-9_.-]*)/["'][ \t]*(?:#.*)?$"""
 )
-SKILLS_KEY = re.compile(
-    r"""(?m)^[ \t]*(?:(?:[\w-]+|["'][^"'\n]+["'])[ \t]*\.[ \t]*)*["']?skills["']?[ \t]*="""
+TOP_KEY = re.compile(
+    r"""(?m)^[ \t]*((?:(?:"(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+)[ \t]*\.[ \t]*)*(?:"(?:[^"\\]|\\.)*"|'[^']*'|[A-Za-z0-9_-]+))[ \t]*="""
 )
 ADAPTER_TABLE = re.compile(r"\[\[adapters\]\][ \t]*(?:#.*)?")
 ADAPTER_VALUE = re.compile(
@@ -33,33 +33,136 @@ _TABLE_COMMENT = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|'[^']*')|(#.*)""")
 _TABLE_PART = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*""")
 
 
-def _table_path(header: str) -> tuple:
-    """Parse a TOML table header into its key path."""
-    stripped = _TABLE_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), header).strip()
-    if stripped.startswith("[[") and stripped.endswith("]]"):
-        body = stripped[2:-2]
-    elif stripped.startswith("[") and stripped.endswith("]"):
-        body = stripped[1:-1]
-    else:
-        return ()
+def _unescape_basic(value: str) -> str:
+    escapes = {"b": "\b", "t": "\t", "n": "\n", "f": "\f", "r": "\r", '"': '"', "\\": "\\"}
+    def replace(match):
+        escape = match.group(1)
+        if escape in escapes:
+            return escapes[escape]
+        if escape[0] in "uU":
+            return chr(int(escape[1:], 16))
+        raise ValueError("unsupported TOML escape: \\" + escape)
+    return re.sub(r'\\(u[0-9A-Fa-f]{4}|U[0-9A-Fa-f]{8}|.)', replace, value)
+
+
+def _parse_key_path(body: str) -> tuple:
     parts = []
     pos = 0
     while pos < len(body):
         match = _TABLE_PART.match(body, pos)
         if not match:
             return ()
-        if match.group(1) is not None:
-            parts.append(re.sub(r'\\(["\\])', r'\1', match.group(1)))
-        elif match.group(2) is not None:
-            parts.append(match.group(2))
-        else:
-            parts.append(match.group(3))
+        for group in (1, 2, 3):
+            if match.group(group) is not None:
+                parts.append(_unescape_basic(match.group(group)) if group == 1 else match.group(group))
+                break
         pos = match.end()
         if pos < len(body):
             if body[pos] != ".":
                 return ()
             pos += 1
     return tuple(parts)
+
+
+def _table_path(header: str) -> tuple:
+    """Parse a TOML table header into its key path."""
+    stripped = _TABLE_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), header).strip()
+    if stripped.startswith("[[") and stripped.endswith("]]"):
+        return _parse_key_path(stripped[2:-2])
+    if stripped.startswith("[") and stripped.endswith("]"):
+        return _parse_key_path(stripped[1:-1])
+    return ()
+
+
+def _skip_line(text: str, index: int) -> int:
+    newline = text.find("\n", index)
+    return len(text) if newline == -1 else newline
+
+
+def _mask_range(chars: list, start: int, end: int) -> None:
+    for pos in range(start, min(end, len(chars))):
+        if chars[pos] not in "\r\n":
+            chars[pos] = " "
+
+
+def _skip_string(text: str, index: int) -> int:
+    if text.startswith('"""', index) or text.startswith("'''", index):
+        delimiter = text[index : index + 3]
+        index += 3
+        while index < len(text):
+            if delimiter == '"""' and text[index] == "\\":
+                index += 2
+                continue
+            if text.startswith(delimiter, index):
+                return index + 3
+            index += 1
+        return index
+    quote = text[index]
+    index += 1
+    while index < len(text):
+        if quote == '"' and text[index] == "\\":
+            index += 2
+            continue
+        if text[index] == quote:
+            return index + 1
+        if text[index] == "\n":
+            return index
+        index += 1
+    return index
+
+
+def _mask_multiline_strings(text: str) -> str:
+    """Replace multiline string and array bodies with spaces so header regexes ignore them."""
+    chars = list(text)
+    index = 0
+    length = len(text)
+    line_start = True
+    while index < length:
+        char = text[index]
+        if char == "\n":
+            line_start = True
+            index += 1
+            continue
+        if line_start and char in " \t\r":
+            index += 1
+            continue
+        if line_start and char in "#[":
+            index = _skip_line(text, index)
+            continue
+        line_start = False
+        if char == "#":
+            index = _skip_line(text, index)
+            continue
+        if char in "\"'":
+            end = _skip_string(text, index)
+            if text.startswith('"""', index) or text.startswith("'''", index):
+                _mask_range(chars, index, end)
+            index = end
+            continue
+        if char == "[":
+            start, depth = index, 1
+            index += 1
+            while index < length and depth:
+                current = text[index]
+                if current == "#":
+                    index = _skip_line(text, index)
+                elif current in "\"'":
+                    index = _skip_string(text, index)
+                else:
+                    depth += (current == "[") - (current == "]")
+                    index += 1
+            _mask_range(chars, start, index)
+            continue
+        index += 1
+    return "".join(chars)
+
+
+def _has_top_level_adapter_key(text: str) -> bool:
+    for match in TOP_KEY.finditer(text):
+        path = _parse_key_path(match.group(1).strip())
+        if path and path[0] in ("skills", "adapters"):
+            return True
+    return False
 
 
 def read_catalog(source: Path) -> List[Path]:
@@ -94,9 +197,10 @@ def read_catalog(source: Path) -> List[Path]:
 def release_manifest(text: str, released: List[Path]) -> str:
     """Filter the manifest's two adapter arrays while preserving unrelated TOML."""
     names = {path.name for path in released}
-    starts = [match.start() for match in TABLE.finditer(text)]
+    masked = _mask_multiline_strings(text)
+    starts = [match.start() for match in TABLE.finditer(masked)]
     output = [text[: starts[0]]] if starts else [text]
-    if SKILLS_KEY.search(output[0]):
+    if _has_top_level_adapter_key(masked[: starts[0] if starts else len(masked)]):
         raise ValueError("unsupported top-level OS Skills adapter declaration")
     seen = set()
     framework = None
