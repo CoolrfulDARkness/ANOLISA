@@ -29,6 +29,37 @@ ADAPTER_VALUE = re.compile(
 ADAPTER_DETECT = re.compile(
     r'detect[ \t]*=[ \t]*\{[ \t]*binary[ \t]*=[ \t]*"[\w.-]+"[ \t]*\}[ \t]*(?:#.*)?'
 )
+_TABLE_COMMENT = re.compile(r"""(?:"(?:[^"\\]|\\.)*"|'[^']*')|(#.*)""")
+_TABLE_PART = re.compile(r"""\s*(?:"((?:[^"\\]|\\.)*)"|'([^']*)'|([A-Za-z0-9_-]+))\s*""")
+
+
+def _table_path(header: str) -> tuple:
+    """Parse a TOML table header into its key path."""
+    stripped = _TABLE_COMMENT.sub(lambda match: "" if match.group(1) else match.group(0), header).strip()
+    if stripped.startswith("[[") and stripped.endswith("]]"):
+        body = stripped[2:-2]
+    elif stripped.startswith("[") and stripped.endswith("]"):
+        body = stripped[1:-1]
+    else:
+        return ()
+    parts = []
+    pos = 0
+    while pos < len(body):
+        match = _TABLE_PART.match(body, pos)
+        if not match:
+            return ()
+        if match.group(1) is not None:
+            parts.append(re.sub(r'\\(["\\])', r'\1', match.group(1)))
+        elif match.group(2) is not None:
+            parts.append(match.group(2))
+        else:
+            parts.append(match.group(3))
+        pos = match.end()
+        if pos < len(body):
+            if body[pos] != ".":
+                return ()
+            pos += 1
+    return tuple(parts)
 
 
 def read_catalog(source: Path) -> List[Path]:
@@ -113,7 +144,7 @@ def release_manifest(text: str, released: List[Path]) -> str:
             seen.add(key)
             if entry_names[0] not in names:
                 continue
-        elif "adapters" in header or SKILLS_KEY.search(contents):
+        elif _table_path(header)[:1] == ("adapters",):
             raise ValueError(f"unsupported OS Skills adapter declaration in {header}")
         output.append(section)
     return "".join(output)
