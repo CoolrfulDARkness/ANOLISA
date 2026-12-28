@@ -1,13 +1,16 @@
 # SPDX-License-Identifier: Apache-2.0
 """Regression tests for packaging manifest and catalog validation."""
 
+import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "packaging"))
 
+from cosh_manifests import sync_manifests
 from release_catalog import release_manifest
 
 
@@ -80,6 +83,40 @@ class PackagingValidationTests(unittest.TestCase):
         for key in ('skills = []', '"skills" = []', 'skills.openclaw = []', 'adapters = []', '"adapt\\u0065rs" = []'):
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, "unsupported top-level OS Skills adapter declaration"):
                 release_manifest(key + '\n[component]\nname = "os-skills"\n', released)
+
+    def _source(self, root: Path, root_manifest: str, category_manifest: str = '{"skills": []}\n') -> None:
+        (root / "packaging").mkdir()
+        (root / "packaging/released-skills.txt").write_text("devops/released\n", encoding="utf-8")
+        skill = root / "devops/released/SKILL.md"
+        skill.parent.mkdir(parents=True)
+        skill.write_text("# Released\n", encoding="utf-8")
+        (root / "cosh-extension.json").write_text(root_manifest, encoding="utf-8")
+        (root / "devops/cosh-extension.json").write_text(category_manifest, encoding="utf-8")
+
+    def test_cosh_manifests_rejects_duplicate_keys_before_rewrite(self) -> None:
+        for label, duplicate in (
+            ("top", '{"name": "a", "name": "b", "skills": []}\n'),
+            ("escaped", '{"na\\u006de": "a", "name": "b", "skills": []}\n'),
+            ("nested", '{"outer": {"x": 1, "x": 2}, "skills": []}\n'),
+            ("array", '{"items": [{"x": 1, "x": 2}], "skills": []}\n'),
+        ):
+            with self.subTest(case=label), tempfile.TemporaryDirectory() as temporary:
+                root = Path(temporary)
+                self._source(root, duplicate)
+                with self.assertRaisesRegex(ValueError, "duplicate JSON key"):
+                    sync_manifests(root, write=True)
+                self.assertEqual((root / "cosh-extension.json").read_text(encoding="utf-8"), duplicate)
+                self.assertEqual((root / "devops/cosh-extension.json").read_text(encoding="utf-8"), '{"skills": []}\n')
+
+    def test_cosh_manifests_rewrites_valid_manifest(self) -> None:
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._source(root, '{"name": "fixture", "skills": []}\n')
+            changed = sync_manifests(root, write=True)
+            self.assertEqual(len(changed), 2)
+            self.assertEqual(json.loads((root / "cosh-extension.json").read_text(encoding="utf-8"))["skills"], ["devops/released"])
+            self.assertEqual(json.loads((root / "devops/cosh-extension.json").read_text(encoding="utf-8"))["skills"], ["released"])
+
 
 if __name__ == "__main__":
     unittest.main()

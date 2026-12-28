@@ -11,6 +11,8 @@ from release_catalog import read_catalog
 
 def sync_manifests(source: Path, *, write: bool) -> List[Path]:
     """Return manifests whose Skill lists differ from the release catalog."""
+    for path in [source / "cosh-extension.json", *source.glob("*/cosh-extension.json")]:
+        _validate_manifest(path)
     released = read_catalog(source)
     categories = {path.parent for path in released}
     categories.update(
@@ -33,6 +35,29 @@ def sync_manifests(source: Path, *, write: bool) -> List[Path]:
                     encoding="utf-8",
                 )
     return changed
+
+
+class _Pairs(list):
+    pass
+
+
+def _reject_duplicate_keys(value, path="$"):
+    if isinstance(value, _Pairs):
+        result = {}
+        for key, item in value:
+            if key in result:
+                raise ValueError("duplicate JSON key at %s.%s" % (path, key))
+            result[key] = _reject_duplicate_keys(item, "%s.%s" % (path, key))
+        return result
+    if isinstance(value, list):
+        return [_reject_duplicate_keys(item, "%s[%d]" % (path, index)) for index, item in enumerate(value)]
+    return value
+
+
+def _validate_manifest(path: Path) -> None:
+    _reject_duplicate_keys(
+        json.loads(path.read_text(encoding="utf-8"), object_pairs_hook=_Pairs)
+    )
 
 
 def main() -> int:
