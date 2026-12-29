@@ -66,3 +66,19 @@ def test_config_symlink_targets_are_not_removed(tmp_path: Path, subdir: str, nam
     assert CHECK_ENV.check_filesystem(cfg) == []
     assert CHECK_ENV._fix_filesystem(cfg) == []
     assert target.read_text(encoding="utf-8") == '{"x": 1}\n'
+
+
+@pytest.mark.parametrize("home_val", [".", "relative-home"])
+def test_cli_rejects_relative_home_without_touching_cwd(tmp_path: Path, home_val: str) -> None:
+    cwd_cfg = tmp_path / ".openclaw" / "openclaw.json"
+    cwd_cfg.parent.mkdir(parents=True)
+    polluted = '{"agents": {"list": [{"id": "claweval-t1"}]}}\n'
+    cwd_cfg.write_text(polluted, encoding="utf-8")
+    cwd_ws = tmp_path / ".openclaw" / "workspace-claweval-t1"
+    cwd_ws.mkdir()
+    env = {**os.environ, "HOME": home_val, "USERPROFILE": home_val, "OPENCLAW_CONFIG": ""}
+    res = subprocess.run([sys.executable, str(SCRIPT_PATH), "--fix"], cwd=tmp_path, env=env,
+                         capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=30)
+    assert res.returncode == 2
+    assert "home directory is unavailable or blank" in res.stderr
+    assert "Checking" not in res.stdout and cwd_cfg.read_text(encoding="utf-8") == polluted and cwd_ws.is_dir()
