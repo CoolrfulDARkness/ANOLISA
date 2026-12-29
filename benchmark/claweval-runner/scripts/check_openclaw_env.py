@@ -33,6 +33,7 @@ import io
 import json
 import math
 import os
+import re
 import shlex
 import shutil
 import signal
@@ -56,7 +57,7 @@ from config_paths import (  # noqa: E402
     validate_file_target as _validate_file_target,
 )
 
-_DEFAULT_OPENCLAW_CONFIG = (Path.home() / ".openclaw" / "openclaw.json") if _has_available_home() else None
+_DEFAULT_OPENCLAW_CONFIG = _expand_path("~/.openclaw/openclaw.json") if _has_available_home() else None
 
 
 def _initial_openclaw_config() -> Path | None:
@@ -103,9 +104,7 @@ def resolve_openclaw_config_path(config_path: str | Path | None = None) -> Path:
     env_config = _normalize_path_arg(os.environ.get("OPENCLAW_CONFIG"), label="OPENCLAW_CONFIG")
     if env_config is not None:
         return env_config
-    if not _has_available_home():
-        raise ValueError("Cannot resolve default openclaw config path: home directory is unavailable or blank")
-    return Path.home() / ".openclaw" / "openclaw.json"
+    return _expand_path("~/.openclaw/openclaw.json", label="default config path")
 
 
 def _is_claweval_agent(agent: object) -> bool:
@@ -236,13 +235,13 @@ def atomic_write_config(config_path: str | Path, config: dict) -> None:
 _NON_MOCK_SERVICE_EXECUTABLES = frozenset({
     "grep", "egrep", "fgrep", "rg", "ag", "pgrep", "pkill", "pytest",
     "vim", "nvim", "vi", "nano", "less", "more", "cat", "tail", "head",
-    "git", "sed", "awk",
+    "git", "sed", "awk", "echo", "bash", "sh", "zsh",
 })
 _NON_MOCK_SERVICE_PY_MODULES = frozenset({
     "pytest", "unittest", "ruff", "flake8", "mypy",
 })
 _ENV_VALUE_FLAGS = frozenset({
-    "-u", "--unset", "-C", "--chdir", "-S", "--split-string",
+    "-u", "--unset", "-C", "--chdir", "-a", "--argv0",
 })
 
 
@@ -406,19 +405,19 @@ def check_config(config_path: str | Path | None = None) -> list[str]:
 
 def _tokenize_args(args: str) -> list[str]:
     """Split a ``ps`` command string into tokens without breaking Windows paths."""
-    if '"' not in args and "'" not in args:
+    if '"' not in args and "'" not in args and "\\ " not in args:
         return args.split()
-    posix = os.name != "nt"
+    # POSIX quoting also handles NAME="two words". Keep backslashes literal
+    # for Windows paths, even if ps itself is running on POSIX.
+    lexer = shlex.shlex(args, posix=True)
+    lexer.whitespace_split = True
+    lexer.commenters = ""
+    if os.name == "nt" or ":\\" in args or "\\\\" in args:
+        lexer.escape = ""
     try:
-        tokens = shlex.split(args, posix=posix)
+        return list(lexer)
     except ValueError:
         return args.split()
-    if posix:
-        return tokens
-    return [
-        t[1:-1] if len(t) >= 2 and t[0] == t[-1] and t[0] in ('"', "'") else t
-        for t in tokens
-    ]
 
 
 def _exe_basename(token: str) -> str:
@@ -436,6 +435,15 @@ def _unwrap_env_tokens(tokens: list[str]) -> list[str]:
             if not opts_done and tok == "--":
                 opts_done = True
                 idx += 1
+            elif not opts_done and tok in ("-S", "--split-string"):
+                if idx + 1 >= len(tokens):
+                    return []
+                tokens = _tokenize_args(tokens[idx + 1]) + tokens[idx + 2:]
+                idx = 0
+            elif not opts_done and tok.startswith(("-S", "--split-string=")):
+                value = tok[2:] if tok.startswith("-S") else tok.split("=", 1)[1]
+                tokens = _tokenize_args(value) + tokens[idx + 1:]
+                idx = 0
             elif not opts_done and tok in _ENV_VALUE_FLAGS:
                 idx += 2
             elif not opts_done and tok.startswith("-"):
@@ -447,20 +455,47 @@ def _unwrap_env_tokens(tokens: list[str]) -> list[str]:
     return tokens[idx:]
 
 
+def _python_service_args(tokens: list[str], depth: int = 0) -> list[str]:
+    """Only the script/module identifies a Python worker, not its data arguments."""
+    idx = 1
+    while idx < len(tokens):
+        tok = tokens[idx]
+        if tok.startswith("-m"):
+            module = tokens[idx + 1] if tok == "-m" and idx + 1 < len(tokens) else tok[2:]
+            if module.split(".")[0].lower() in _NON_MOCK_SERVICE_PY_MODULES:
+                return []
+            if module in ("uvicorn", "gunicorn"):
+                return tokens[idx + 1:]
+            return [module]
+        if tok.startswith("-c") or tok == "-":
+            return []
+        if tok == "--":
+            return tokens[idx + 1:idx + 2]
+        if not tok.startswith("-"):
+            if _exe_basename(tok) == "_service_exec.py" and depth < 8:
+                return _python_service_args(_unwrap_env_tokens(tokens[idx + 1:]), depth + 1)
+            return tokens[idx:idx + 1]
+        idx += 2 if tok in ("-W", "-X", "--check-hash-based-pycs") else 1
+    return []
+
+
 def _is_mock_service_args(args: str) -> bool:
     """Return True when *args* belongs to a spawned HTTP mock service."""
     tokens = _tokenize_args(args)
     unwrapped = _unwrap_env_tokens(tokens)
     if not unwrapped:
         return False
-    if _exe_basename(unwrapped[0]).removesuffix(".exe") in _NON_MOCK_SERVICE_EXECUTABLES:
+    executable = _exe_basename(unwrapped[0]).removesuffix(".exe")
+    if executable in _NON_MOCK_SERVICE_EXECUTABLES:
         return False
-    if any(
+    if re.fullmatch(r"(?:pythonw?|pypy|py)(?:\d+(?:\.\d+)*)?[a-z]?", executable):
+        unwrapped = _python_service_args(unwrapped)
+    elif any(
         tok == "-m" and unwrapped[idx + 1].split(".")[0].lower() in _NON_MOCK_SERVICE_PY_MODULES
         for idx, tok in enumerate(unwrapped[:-1])
     ):
         return False
-    if any("mcp_mock_services" in tok for tok in tokens):
+    if any("mcp_mock_services" in tok for tok in unwrapped):
         return False
     for tok in unwrapped:
         if tok.startswith("-"):
@@ -476,20 +511,20 @@ def _is_mock_service_args(args: str) -> bool:
 
 def _parse_ps_entries(stdout: str) -> list[tuple[int, int | None, str]]:
     """Parse ``ps -ww -eo pid,ppid,args`` (or legacy 2-col ``pid,args``) output."""
-    lines = stdout.splitlines()
-    if not lines:
+    # Other Unicode line separators can be part of a process argument.
+    lines = stdout.strip().split("\n")
+    if not lines[0].strip():
         return []
-    has_ppid = "PPID" in lines[0].upper().split()
+    has_ppid = "PPID" in lines.pop(0).upper().split()
     entries: list[tuple[int, int | None, str]] = []
-    for line in lines[1:]:
+    for line in lines:
         parts = line.strip().split(None, 2 if has_ppid else 1)
         if len(parts) < (3 if has_ppid else 2):
             continue
-        try:
-            pid = int(parts[0])
-            ppid = int(parts[1]) if has_ppid else None
-        except ValueError:
+        if not all(re.fullmatch(r"[0-9]{1,10}", field) for field in parts[:-1]):
             continue
+        pid = int(parts[0])
+        ppid = int(parts[1]) if has_ppid else None
         if pid > 0:
             entries.append((pid, ppid, parts[2] if has_ppid else parts[1]))
     return entries
