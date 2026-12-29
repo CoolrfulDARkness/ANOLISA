@@ -48,7 +48,7 @@ show_dmesg() {
         if [ -n "$filtered" ]; then
             printf '%s\n' "$filtered"
         else
-            echo "$empty_message"
+            printf '%s\n' "$empty_message"
         fi
     else
         rc=$?
