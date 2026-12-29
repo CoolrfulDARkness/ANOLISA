@@ -597,20 +597,45 @@ def _iterdir_safe(directory: Path) -> tuple[list[Path], str | None]:
         return [], f"cannot inspect directory {directory}: {exc}"
 
 
+def _config_files(path: Path) -> tuple[Path, Path, Path]:
+    return path, Path(str(path) + ".bak"), Path(str(path) + ".last-good")
+
+
+def _config_protection(config: Path) -> set[Path]:
+    """Return resolved paths cleanup must never remove: the config, backups, links, and parents."""
+    protected: set[Path] = set()
+    link = config
+    while link.is_symlink() and link not in protected:
+        protected.add(link := Path(os.path.abspath(link.parent / os.readlink(link)).removeprefix("\\\\?\\")))
+    target = config.resolve()
+    protected.update(_config_files(target), target.parents)
+    return protected
+
+
+def _is_workspace_artifact(path: Path, config: Path) -> bool:
+    """An explicitly named config and its backups belong to the profile."""
+    return path.name.lower().startswith("workspace-claweval-") and path not in _config_files(config)
+
+
 def check_filesystem(config_path: str | Path | None = None) -> list[str]:
     """Check filesystem for ce-runner artifacts."""
     issues: list[str] = []
-    openclaw_dir = resolve_openclaw_config_path(config_path).parent
+    config = resolve_openclaw_config_path(config_path)
+    openclaw_dir = config.parent
 
     if not openclaw_dir.is_dir():
         return []
+    try:
+        protected, root = _config_protection(config), openclaw_dir.resolve()
+    except (OSError, RuntimeError) as exc:
+        return [f"cannot resolve config path {config}: {exc}"]
 
     # Check workspace-claweval-* directories
     entries, err = _iterdir_safe(openclaw_dir)
     if err is not None:
         issues.append(err)
     for d in entries:
-        if d.name.lower().startswith("workspace-claweval-"):
+        if _is_workspace_artifact(d, config) and root / d.name not in protected:
             issues.append(f"workspace dir exists: {d}")
 
     # Check agents/claweval-* directories
@@ -620,7 +645,7 @@ def check_filesystem(config_path: str | Path | None = None) -> list[str]:
         if err is not None:
             issues.append(err)
         for d in agent_entries:
-            if d.name.lower().startswith("claweval-"):
+            if d.name.lower().startswith("claweval-") and root / "agents" / d.name not in protected:
                 issues.append(f"agent dir exists: {d}")
 
     # Check mcporter/claw-eval-*.json files
@@ -632,7 +657,8 @@ def check_filesystem(config_path: str | Path | None = None) -> list[str]:
         for f in mcporter_entries:
             name_lower = f.name.lower()
             if name_lower.startswith("claw-eval-") and name_lower.endswith(".json"):
-                issues.append(f"mcporter config exists: {f}")
+                if root / "mcporter" / f.name not in protected:
+                    issues.append(f"mcporter config exists: {f}")
 
     return issues
 
@@ -850,22 +876,37 @@ def _remove_artifact_path(path: Path) -> None:
 def _fix_filesystem(config_path: str | Path | None = None) -> list[str]:
     """Remove leftover ce-runner directories and files."""
     removed: list[str] = []
-    openclaw_dir = resolve_openclaw_config_path(config_path).parent
+    config = resolve_openclaw_config_path(config_path)
+    openclaw_dir = config.parent
 
     if not openclaw_dir.is_dir():
         return []
+    try:
+        protected = _config_protection(config)
+        root = openclaw_dir.resolve()
+    except (OSError, RuntimeError) as exc:
+        print(f"  ⚠️  Cannot resolve config path {config}: {exc}")
+        return []
+
+    def remove(path: Path, *, file_only: bool = False) -> None:
+        # Compare directory entries without following an artifact symlink.
+        entry = root / path.relative_to(openclaw_dir)
+        if entry in protected:
+            print(f"  ⚠️  Refusing to remove active config or its parent: {path}")
+            return
+        try:
+            (_remove_file_artifact if file_only else _remove_artifact_path)(path)
+            removed.append(f"removed {path}")
+        except OSError as e:
+            print(f"  ⚠️  Failed to remove {path}: {e}")
 
     # Remove workspace-claweval-* directories
     entries, err = _iterdir_safe(openclaw_dir)
     if err is not None:
         print(f"  ⚠️  {err}")
     for d in entries:
-        if d.name.lower().startswith("workspace-claweval-"):
-            try:
-                _remove_artifact_path(d)
-                removed.append(f"removed {d}")
-            except OSError as e:
-                print(f"  ⚠️  Failed to remove {d}: {e}")
+        if _is_workspace_artifact(d, config):
+            remove(d)
 
     # Remove agents/claweval-* directories
     agents_dir = openclaw_dir / "agents"
@@ -875,11 +916,7 @@ def _fix_filesystem(config_path: str | Path | None = None) -> list[str]:
             print(f"  ⚠️  {err}")
         for d in agent_entries:
             if d.name.lower().startswith("claweval-"):
-                try:
-                    _remove_artifact_path(d)
-                    removed.append(f"removed {d}")
-                except OSError as e:
-                    print(f"  ⚠️  Failed to remove {d}: {e}")
+                remove(d)
 
     # Remove mcporter/claw-eval-*.json files
     mcporter_dir = openclaw_dir / "mcporter"
@@ -890,11 +927,7 @@ def _fix_filesystem(config_path: str | Path | None = None) -> list[str]:
         for f in mcporter_entries:
             name_lower = f.name.lower()
             if name_lower.startswith("claw-eval-") and name_lower.endswith(".json"):
-                try:
-                    _remove_file_artifact(f)
-                    removed.append(f"removed {f}")
-                except OSError as e:
-                    print(f"  ⚠️  Failed to remove {f}: {e}")
+                remove(f, file_only=True)
 
     return removed
 
