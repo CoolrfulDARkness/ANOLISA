@@ -82,3 +82,21 @@ def test_cli_rejects_relative_home_without_touching_cwd(tmp_path: Path, home_val
     assert res.returncode == 2
     assert "home directory is unavailable or blank" in res.stderr
     assert "Checking" not in res.stdout and cwd_cfg.read_text(encoding="utf-8") == polluted and cwd_ws.is_dir()
+
+
+@pytest.mark.parametrize(
+    ("args", "expected"),
+    [
+        ("python report.py mock_services/data.json", False),
+        ("python scripts/check_openclaw_env.py --config /tmp/mock_services/openclaw.json", False),
+        ("python -mpytest mock_services", False),
+        ("python3.13t report.py mock_services/data.json", False),
+        ("bash -c 'grep x /opt/mock_services/a.py'", False),
+        ('env -S "python -m mock_services.http"', True),
+        ("python -mmock_services.http", True),
+        ("env FLAG=mcp_mock_services python -m mock_services.http", True),
+        ("python /x/_service_exec.py python /x/mock_services/gmail/server.py --port 9101", True),
+    ],
+)
+def test_mock_worker_identification(args: str, expected: bool) -> None:
+    assert CHECK_ENV._is_mock_service_args(args) is expected
