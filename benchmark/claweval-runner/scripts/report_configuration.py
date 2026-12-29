@@ -56,26 +56,19 @@ class _UniqueKeyLoader(yaml.SafeLoader):
         validated.add(id(node))
         first_lines = {}
         for key_node, value_node in node.value:
+            line = key_node.start_mark.line + 1
             if key_node.tag == "tag:yaml.org,2002:merge":
                 self._validate_merge_node(value_node, deep, seen)
                 continue
             key = self.construct_object(key_node, deep=deep)
-            try:
-                hash(key)
-            except TypeError as exc:
-                raise yaml.constructor.ConstructorError(
-                    "while constructing a mapping",
-                    node.start_mark,
-                    f"found unacceptable key ({exc})",
-                    key_node.start_mark,
-                ) from exc
+            if not isinstance(key, str):
+                raise ValueError(f"mapping keys must be strings at line {line}")
             if key in first_lines:
-                line = key_node.start_mark.line + 1
                 raise _DuplicateKeyError(
                     f"Duplicate key {key!r} at line {line} "
                     f"(first defined at line {first_lines[key]})"
                 )
-            first_lines[key] = key_node.start_mark.line + 1
+            first_lines[key] = line
 
     def construct_mapping(self, node, deep=False):
         if not isinstance(node, yaml.MappingNode):
@@ -158,12 +151,12 @@ def resolve_report_configuration(
         try:
             with config_file.open(encoding="utf-8") as handle:
                 config = yaml.load(handle, Loader=_UniqueKeyLoader)
-        except _DuplicateKeyError as exc:
-            raise ValueError(f"Invalid report configuration {config_file}: {exc}") from exc
         except RecursionError as exc:
             raise ValueError(
                 f"Report configuration {config_file} is nested too deeply to load"
             ) from exc
+        except (yaml.YAMLError, IndexError, AttributeError, KeyError, ValueError, OverflowError) as exc:
+            raise ValueError(f"Invalid report configuration {config_file}: {exc}") from exc
         if config is None:
             config = {}
         if not isinstance(config, dict):
@@ -221,17 +214,20 @@ def resolve_report_configuration(
     path_override_keys = {"trace_dir", "tasks_dir", "output_dir"}
     normalized_overrides = {}
     for key, value in overrides.items():
-        if not value:
+        if value is None:
             continue
-        if isinstance(value, str):
-            if key in judge_override_keys:
-                value = value.strip()
-                if not value:
-                    continue
-            elif key in path_override_keys:
-                if not has_control_chars(value) and not value.strip(" "):
-                    continue
-                value = _expand_user_path(value, f"--{key.replace('_', '-')}")
+        if key in path_override_keys and isinstance(value, os.PathLike):
+            value = os.fspath(value)
+        if not isinstance(value, str):
+            raise TypeError(f"{key} must be a string or None, got {type(value).__name__}")
+        if key in judge_override_keys:
+            value = value.strip()
+            if not value:
+                continue
+        elif key in path_override_keys:
+            if not has_control_chars(value) and not value.strip(" "):
+                continue
+            value = _expand_user_path(value, f"--{key.replace('_', '-')}")
         normalized_overrides[key] = value
     result.update(normalized_overrides)
 
