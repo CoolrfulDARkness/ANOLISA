@@ -80,7 +80,10 @@ def atomic_write_json(path: str | Path, payload: Any, *, mode: int = 0o600) -> N
             delete=False,
         ) as handle:
             tmp_path = handle.name
-            json.dump(payload, handle, indent=2, ensure_ascii=False, cls=_CheckpointEncoder)
+            json.dump(
+                payload, handle, indent=2, ensure_ascii=False,
+                allow_nan=False, cls=_CheckpointEncoder,
+            )
             handle.write("\n")
             handle.flush()
             os.fsync(handle.fileno())
@@ -316,6 +319,8 @@ def _validate_recorded_outcome(task_id: str, trial: Mapping[str, Any], source: s
                 f"{source}: expected finite numeric 'task_score' for task {task_id!r}, "
                 f"got {score!r}"
             )
+    if not error and ("passed" not in trial or "task_score" not in trial):
+        raise ValueError(f"{source}: missing passed or task_score for task {task_id!r}")
 
 
 def _normalize_entry(task_id: Any, trial: Any, max_trials: int, source: str) -> dict[str, Any]:
@@ -520,8 +525,13 @@ def load_resume_state(
         if not isinstance(data, dict):
             raise ValueError(f"{checkpoint_path}: expected JSON object")
         recorded_dir = data.get("trace_dir")
+        if recorded_dir is not None and (
+            not isinstance(recorded_dir, str) or not recorded_dir.strip()
+            or _has_control_chars(recorded_dir)
+        ):
+            raise ValueError(f"{checkpoint_path}: invalid trace_dir")
         version = data.get("schema_version")
-        if version != CHECKPOINT_SCHEMA_VERSION:
+        if type(version) is not int or version != CHECKPOINT_SCHEMA_VERSION:
             raise ValueError(
                 f"{checkpoint_path}: unsupported schema_version {version!r} "
                 f"(expected {CHECKPOINT_SCHEMA_VERSION})"
@@ -611,7 +621,7 @@ def load_resume_state(
             _check_selected_task(entry["task_id"], recorded_task_ids)
             if "tool_order_sha256" in item:
                 order = item["tool_order_sha256"]
-                if not isinstance(order, str) or not order:
+                if not isinstance(order, str) or not order.strip():
                     raise ValueError(f"{checkpoint_path}: invalid tool_order_sha256")
                 entry["tool_order_sha256"] = order
             if "user_agent_model" in item:

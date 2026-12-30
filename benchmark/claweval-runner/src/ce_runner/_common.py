@@ -327,6 +327,17 @@ RESET_PATHS = {
 }
 
 
+def _invalid_filename(value: str) -> bool:
+    # A device name remains reserved even with an extension on Windows.
+    stem = value.partition(".")[0].rstrip(" ").upper()
+    return (
+        value.endswith(".")
+        or any(ch in '<>:"|?*' or unicodedata.category(ch) == "Cs" for ch in value)
+        or stem in {"CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$"}
+        or (len(stem) == 4 and stem[:3] in {"COM", "LPT"} and stem[3] in "123456789¹²³")
+    )
+
+
 def validate_task_id(task_id: object) -> str:
     """Validate a single-segment, path-safe task ID without surrounding whitespace.
 
@@ -356,7 +367,7 @@ def validate_task_id(task_id: object) -> str:
     posix_path = PurePosixPath(task_id)
     if (
         task_id.startswith(".")
-        or ":" in task_id
+        or _invalid_filename(task_id)
         or win_path.drive
         or win_path.root
         or win_path.is_absolute()
