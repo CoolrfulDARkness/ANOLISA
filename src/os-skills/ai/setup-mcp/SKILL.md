@@ -146,6 +146,8 @@ python3 __SKILL_DIR__/scripts/validate_mcp.py '<json>' --merge <config_path>
 - `ERROR: Cannot back up ...: backup already exists at ...; refusing to overwrite it` —— 本次合并需要备份，且 `<path>.bak` 处已经有文件（不是符号链接），也就是更早留下的恢复副本。脚本返回 1 并拒绝合并，原文件和已有的 `.bak` 都保持原样，没有任何文件被改写。**重复重试也一定同样失败**。停下来把这两个路径和错误原文告诉用户，由他决定如何处理已有的 `.bak`；**未经用户决定，不要自行删除或重命名那个 `.bak`**：脚本正是为了保住那份更早的配置才拒绝写入的。
 - 若复制期间出现新的 `.bak`，脚本会拒绝覆盖。Windows 以外的平台需要同目录硬链接支持才能新建备份。创建失败时原配置不变。若写回失败，脚本只尝试撤销仍与原文件匹配的备份。请核对保留的文件后再重试。
 
+- `error: cannot write ...` —— 向 stdout 写入 `--check` 结果、合并后的 JSON 或用法说明时管道已关闭或不可写。脚本会在 stderr 报告 `error: cannot write MCP validation result: ...`、`error: cannot write merged MCP configuration: ...` 或 `error: cannot write usage text: ...`，并以状态码 1 退出，不再产生 traceback 或退出码 120。`--merge` 在写 stdout 前已经完成配置写入并把 `Written to: <path>` 写到 stderr；stdout 失败不会回滚已写入的配置，也不会跳过已有的 `WARNING` 行。详见 `references/stdout-write-contract.md`。
+
 以上几种之外的报错照错误信息修正后重试，不要把错误丢给用户。
 
 ### 4. 确认结果

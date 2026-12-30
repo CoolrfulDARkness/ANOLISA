@@ -356,6 +356,27 @@ def _reject_unfollowable_dots(config_path: str) -> None:
             sys.exit(1)
 
 
+def _report_stdout_failure(what: str, error: OSError) -> None:
+    """Report a failed stdout write and keep shutdown from raising again."""
+    sys.stderr.write("error: cannot write %s: %s\n" % (what, error))
+    try:
+        devnull = os.open(os.devnull, os.O_WRONLY)
+        try:
+            os.dup2(devnull, sys.stdout.fileno())
+        finally:
+            os.close(devnull)
+    except (AttributeError, OSError, ValueError):
+        pass
+
+
+def _write_stdout(text: str, what: str) -> None:
+    try:
+        print(text, flush=True)
+    except OSError as error:
+        _report_stdout_failure(what, error)
+        raise SystemExit(1) from None
+
+
 def merge(json_str, config_path):
     """Parse input JSON, merge mcpServers into existing config, write back.
 
@@ -422,11 +443,12 @@ def merge(json_str, config_path):
         os.close(lock)
 
     try:
-        print(json.dumps(merged, indent=2, ensure_ascii=False))
+        serialized = json.dumps(merged, indent=2, ensure_ascii=False)
     except RecursionError as e:
         print(f"ERROR: Cannot serialize {config_path}: {e}", file=sys.stderr)
         sys.exit(1)
     print(f"\nWritten to: {config_path}", file=sys.stderr)
+    _write_stdout(serialized, "merged MCP configuration")
 
 
 def _merge_locked(new: dict, config_path: str, target: str) -> dict:
@@ -668,13 +690,13 @@ def check(config_path):
         ok = False
     if not servers:
         if ok:
-            print(f"No mcpServers in {config_path}")
+            _write_stdout(f"No mcpServers in {config_path}", "MCP validation result")
         sys.exit(0 if ok else 1)
 
     if not _check_servers(servers, warn_unsupported=True):
         ok = False
     if ok:
-        print(f"OK: {len(servers)} server(s) in {config_path}")
+        _write_stdout(f"OK: {len(servers)} server(s) in {config_path}", "MCP validation result")
     sys.exit(0 if ok else 1)
 
 
@@ -1182,7 +1204,7 @@ def main():
         merge(args[0], os.path.expanduser(args[2]))
         return
 
-    print(__doc__)
+    _write_stdout(__doc__, "usage text")
     sys.exit(1)
 
 
