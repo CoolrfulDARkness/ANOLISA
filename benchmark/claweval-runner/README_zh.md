@@ -1298,6 +1298,10 @@ python scripts/list_tasks.py --prefix T --difficulty hard --tag general
 | `scripts/check_judge_multimodal.py` | 检查裁判模型是否支持多模态（视觉）输入 |
 | `scripts/check_openclaw_env.py` | 检查 openclaw 环境(`--fix` 可清理) |
 
+这些辅助脚本的命令行选项必须写全名。缩写长选项（例如用 `--form` 代替
+`--format`、`--in` 代替 `--input`、`--fi` 代替 `--fix`、`--no-l` 代替
+`--no-llm`）会以状态码 2 和 `unrecognized arguments` 错误退出，不再被静默展开。
+
 `scripts/run_integration_test.py` 在第二阶段根据所选任务的试验结果核对
 `pass_hat_N`，若汇总中有 `pass_at_N`，也会一并核对。例如，某任务两次试验
 一次通过、一次失败，只计入 `pass_at_2`。若计数与试验结果矛盾，命令以

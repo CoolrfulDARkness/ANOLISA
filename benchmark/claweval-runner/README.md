@@ -1652,6 +1652,11 @@ file, including symbolic and hard links, before trace cleanup.
 | `scripts/check_judge_multimodal.py` | Check whether the configured judge model supports vision input |
 | `scripts/check_openclaw_env.py` | Inspect openclaw environment (`--fix` to cleanup) |
 
+CLI options for these helper scripts must be spelled out in full. Abbreviated
+long options (for example `--form` for `--format`, `--in` for `--input`, `--fi`
+for `--fix`, or `--no-l` for `--no-llm`) exit with status 2 and an
+`unrecognized arguments` error instead of being silently expanded.
+
 Phase 2 of `scripts/run_integration_test.py` checks `pass_hat_N` and, when
 present, `pass_at_N` against the requested trials. For example, a task with
 one pass and one failure counts toward `pass_at_2` only. If the counts
