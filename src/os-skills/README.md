@@ -155,6 +155,17 @@ Copy any skill directory to one of the skill search paths:
 2. User: `~/.copilot-shell/skills/`
 3. System: `/usr/share/anolisa/skills/`
 
+### Source install (Makefile)
+
+Install or remove the released skills from a checkout:
+
+```bash
+make -C src/os-skills install DESTDIR=/tmp/stage
+make -C src/os-skills uninstall DESTDIR=/tmp/stage
+```
+
+`check-layout` rejects `DESTDIR`, `PREFIX`, `DATADIR`, `SKILLS_DIR`, `COMPONENT_DIR`, and `MANIFEST` values that resolve to the filesystem root, including repeated leading slashes such as `//`. `install` and `uninstall` refuse a symlinked `install-manifest` receipt, and `uninstall` validates and removes the final receipt entry even when the receipt has no trailing newline.
+
 ## Writing a New Skill
 
 1. Create a directory under the appropriate category (e.g. `system-admin/my-skill/`).

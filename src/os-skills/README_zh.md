@@ -151,6 +151,17 @@ sudo yum install os-skills
 2. 用户级：`~/.copilot-shell/skills/`
 3. 系统级：`/usr/share/anolisa/skills/`
 
+### 从源码安装（Makefile）
+
+在代码检出中安装或卸载已发行技能：
+
+```bash
+make -C src/os-skills install DESTDIR=/tmp/stage
+make -C src/os-skills uninstall DESTDIR=/tmp/stage
+```
+
+`check-layout` 会拒绝解析到文件系统根目录的 `DESTDIR`、`PREFIX`、`DATADIR`、`SKILLS_DIR`、`COMPONENT_DIR` 与 `MANIFEST`（包括 `//` 这类重复前导斜杠）。`install` 与 `uninstall` 拒绝符号链接的 `install-manifest` 回执；`uninstall` 即使回执末尾没有换行，也会校验并删除最后一条记录。
+
 ## 编写新技能
 
 1. 在对应分类目录下创建技能文件夹（如 `system-admin/my-skill/`）。
