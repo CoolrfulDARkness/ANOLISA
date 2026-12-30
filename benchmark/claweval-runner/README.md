@@ -2102,6 +2102,11 @@ Pass@1 and PassHatK when rounding would make a different value look like
 `0`, `0.75` or `1`. For example, a failing average of `0.7499` stays
 `0.7499`. Timing columns keep their usual formatting.
 
+In plain-text tables, a task name or failure reason containing line breaks keeps
+each line inside its own bordered row under the same column. Other columns stay
+blank on continuation lines, and column widths cover the longest line. CSV and
+`report.json` keep the original newline characters in the cell.
+
 Task and trial pass percentages normally use one decimal place. If rounding
 would hide a pass or failure, both summary tables and `report.json` keep
 extra digits. For example, 2,000 passes in 2,001 trials show as `99.95%`

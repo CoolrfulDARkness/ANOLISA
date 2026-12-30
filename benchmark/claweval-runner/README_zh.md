@@ -1640,6 +1640,10 @@ uv run ce-runner batch --tasks-dir ./custom-tasks --tasks-file selected-tasks.tx
 Task Score、Avg Score、Pass@1 和 PassHatK 列会保留更多有效数字。例如，未达标的
 均分 `0.7499` 仍显示为 `0.7499`。耗时列沿用原有格式。
 
+纯文本表格中，任务名或失败原因包含换行时，每一行都会保留在对应列标题下的
+独立带边框行内；续行的其他列为空白，列宽按最长的一行计算。CSV 和
+`report.json` 仍保留单元格中的原始换行符。
+
 任务和试次的通过率通常保留一位小数。如果舍入会掩盖通过或失败记录，
 两个汇总工具的表格和 `report.json` 会保留更多小数位。例如，2,001 次试验中
 有 2,000 次通过时，表格显示 `99.95%`，`trial_pass_rate` 记为 `99.95`。

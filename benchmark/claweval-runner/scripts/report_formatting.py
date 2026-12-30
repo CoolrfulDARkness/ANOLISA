@@ -641,11 +641,16 @@ def _display_width(text: str) -> int:
     )
 
 
+def _cell_lines(cell: object) -> list[str]:
+    return str(cell).splitlines() or [""]
+
+
 def col_widths(rows: list[list[str]]) -> list[int]:
     widths = [0] * len(rows[0])
     for row in rows:
         for i, cell in enumerate(row):
-            widths[i] = max(widths[i], _display_width(str(cell)))
+            for line in _cell_lines(cell):
+                widths[i] = max(widths[i], _display_width(line))
     return widths
 
 
@@ -653,17 +658,22 @@ def render_table(rows: list[list[str]]) -> str:
     widths = col_widths(rows)
     sep = "+" + "+".join("-" * (w + 2) for w in widths) + "+"
 
-    def format_row(row: list[str]) -> str:
-        cells = []
-        for i, cell in enumerate(row):
-            text = str(cell)
-            padding = " " * (widths[i] - _display_width(text))
-            cells.append(f" {text}{padding} ")
-        return "|" + "|".join(cells) + "|"
+    def format_row(row: list[str]) -> list[str]:
+        cell_lines = [_cell_lines(cell) for cell in row]
+        height = max(len(lines) for lines in cell_lines)
+        rendered = []
+        for line_index in range(height):
+            cells = []
+            for i, lines in enumerate(cell_lines):
+                text = lines[line_index] if line_index < len(lines) else ""
+                padding = " " * (widths[i] - _display_width(text))
+                cells.append(f" {text}{padding} ")
+            rendered.append("|" + "|".join(cells) + "|")
+        return rendered
 
-    lines = [sep, format_row(rows[0]), sep]
+    lines = [sep, *format_row(rows[0]), sep]
     for row in rows[1:]:
-        lines.append(format_row(row))
+        lines.extend(format_row(row))
         # Add separator after each task's last trial
         lines.append(sep)
 

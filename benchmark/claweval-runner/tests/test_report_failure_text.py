@@ -57,6 +57,29 @@ def failure_report() -> dict:
     }
 
 
+def assert_multiline_reason_in_table(
+    test: unittest.TestCase, rendered: str, reason: str
+) -> None:
+    table_lines = [line for line in rendered.splitlines() if line.startswith("|")]
+    test.assertTrue(table_lines)
+    test.assertTrue(all(line.endswith("|") for line in table_lines))
+    reason_lines = reason.splitlines()
+    for line in reason_lines:
+        test.assertTrue(
+            any(line in row for row in table_lines),
+            f"missing reason line {line!r} in:\n{rendered}",
+        )
+    for line in reason_lines[1:]:
+        matches = [row for row in table_lines if line in row]
+        test.assertTrue(matches, f"missing continuation line {line!r}")
+        for row in matches:
+            prefix = row.split(line, 1)[0]
+            test.assertTrue(
+                set(prefix) <= {"|", " "},
+                f"continuation line {line!r} is outside its column: {row!r}",
+            )
+
+
 class ReportFailureTextTests(unittest.TestCase):
     @classmethod
     def setUpClass(cls) -> None:
@@ -284,7 +307,9 @@ class ReportFailureTextTests(unittest.TestCase):
                     self.assertEqual(rows[0][-1], "Failure Reason")
                     self.assertEqual(rows[1][-1], REASON)
                     self.assertEqual(rows[2][-1], "N/A")
-                    self.assertIn(REASON, module.render_table(rows))
+                    assert_multiline_reason_in_table(
+                        self, module.render_table(rows), REASON
+                    )
                     baseline = builder(without_error[:1], reports)
                     self.assertEqual(
                         [row[:-1] for row in rows],
@@ -359,7 +384,9 @@ class ReportFailureTextTests(unittest.TestCase):
         ):
             with self.subTest(script=module.__name__):
                 rows = builder(DATA, {TRACE: failure_report()})
-                self.assertIn(REASON, module.render_table(rows))
+                assert_multiline_reason_in_table(
+                    self, module.render_table(rows), REASON
+                )
 
     def test_missing_and_successful_reports_keep_sentinels(self) -> None:
         for module in (self.summarize, self.analyze):

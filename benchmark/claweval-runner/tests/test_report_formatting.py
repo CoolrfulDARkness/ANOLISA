@@ -381,6 +381,53 @@ def test_table_pads_by_display_columns(entrypoint: ModuleType) -> None:
     )
 
 
+def test_table_renders_multiline_cells_in_their_columns(entrypoint: ModuleType) -> None:
+    rows = [
+        ["Task", "Reason"],
+        ["T001", "first\nsecond"],
+        ["T002", "one\r\ntwo"],
+    ]
+    assert entrypoint.render_table(rows).split("\n") == [
+        "+------+--------+",
+        "| Task | Reason |",
+        "+------+--------+",
+        "| T001 | first  |",
+        "|      | second |",
+        "+------+--------+",
+        "| T002 | one    |",
+        "|      | two    |",
+        "+------+--------+",
+    ]
+
+
+def test_summary_table_keeps_multiline_task_names_and_errors_aligned(
+    entrypoint: ModuleType,
+) -> None:
+    data = [
+        {
+            "task_id": "task_1",
+            "task_name": "first\nsecond",
+            "trials": [{"error": "line1\nline2"}],
+        }
+    ]
+    build = getattr(entrypoint, "build_summary_table", None) or entrypoint.build_table
+    rows = build(data, {})
+    table = entrypoint.render_table(rows)
+    lines = table.split("\n")
+    assert all(
+        line.startswith("|") and line.endswith("|")
+        for line in lines
+        if line.startswith("|")
+    )
+    assert any("| first" in line and "| second" not in line for line in lines)
+    assert any("| second" in line and "| first" not in line for line in lines)
+    assert any("| line1" in line for line in lines)
+    assert any("| line2" in line for line in lines)
+    csv_output = entrypoint.render_csv(rows)
+    assert '"first\nsecond"' in csv_output
+    assert '"line1\nline2"' in csv_output
+
+
 def test_csv_rendering_preserves_quoting_and_newlines(entrypoint: ModuleType) -> None:
     rows = [["Task", "Reason"], ["T001", 'comma, quote" and\n新行']]
     assert (
