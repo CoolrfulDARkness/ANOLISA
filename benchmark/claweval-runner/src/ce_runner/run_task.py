@@ -201,7 +201,12 @@ def discover_tasks(tasks_dir: str, tag: str = None, range_str: str = None,
     if tag:
         filtered = []
         for d in task_dirs:
-            td = load_task_yaml(os.path.join(d, "task.yaml"))
+            task_yaml = os.path.join(d, "task.yaml")
+            try:
+                td = load_task_yaml(task_yaml)
+            except (OSError, ValueError, KeyError, yaml.YAMLError) as exc:
+                log(f"[ERROR] Invalid task YAML {task_yaml}: {exc}")
+                sys.exit(1)
             tags = td.get("tags")
             if isinstance(tags, list) and tag in tags:
                 filtered.append(d)

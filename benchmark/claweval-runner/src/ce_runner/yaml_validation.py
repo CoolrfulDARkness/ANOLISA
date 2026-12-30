@@ -20,53 +20,62 @@ class DuplicateKeyError(ValueError):
 
 
 class UniqueKeyLoader(yaml.SafeLoader):
-    def _validate_merge_node(self, node, deep, seen):
-        if isinstance(node, yaml.MappingNode):
-            self._validate_mapping_node(node, deep, seen)
-        elif isinstance(node, yaml.SequenceNode):
-            for item in node.value:
-                self._validate_merge_node(item, deep, seen)
+    def construct_document(self, node):
+        # Validate the original keys before SafeLoader flattens any merges.
+        self._validate_node(node, set(), set())
+        return super().construct_document(node)
 
-    def _validate_mapping_node(self, node, deep, seen):
-        validated = getattr(self, "_validated_mapping_ids", None)
-        if validated is None:
-            validated = set()
-            self._validated_mapping_ids = validated
-        if id(node) in validated:
+    def _validate_node(self, node, active, validated):
+        if isinstance(node, yaml.ScalarNode) or node in validated:
             return
-        validated.add(id(node))
-        first_lines = {}
-        for key_node, value_node in node.value:
-            if key_node.tag == "tag:yaml.org,2002:merge":
-                self._validate_merge_node(value_node, deep, seen)
-                continue
-            key = self.construct_object(key_node, deep=deep)
-            try:
-                hash(key)
-            except TypeError as exc:
-                raise yaml.constructor.ConstructorError(
-                    "while constructing a mapping",
-                    node.start_mark,
-                    f"found unacceptable key ({exc})",
-                    key_node.start_mark,
-                ) from exc
-            if key in first_lines:
-                line = key_node.start_mark.line + 1
-                raise DuplicateKeyError(
-                    f"Duplicate key {key!r} at line {line} "
-                    f"(first defined at line {first_lines[key]})"
-                )
-            first_lines[key] = key_node.start_mark.line + 1
-
-    def construct_mapping(self, node, deep=False):
-        if not isinstance(node, yaml.MappingNode):
+        if node in active:
             raise yaml.constructor.ConstructorError(
-                None, None, f"expected a mapping node, but found {node.id}", node.start_mark
+                None, None, "recursive YAML alias", node.start_mark
             )
-        self._validate_mapping_node(node, deep, set())
-        self.flatten_mapping(node)
-        return super().construct_mapping(node, deep=deep)
+        active.add(node)
+        if isinstance(node, yaml.SequenceNode):
+            for item in node.value:
+                self._validate_node(item, active, validated)
+        else:
+            first_lines = {}
+            for key_node, value_node in node.value:
+                if not isinstance(key_node, yaml.ScalarNode) or key_node.tag not in (
+                    "tag:yaml.org,2002:str", "tag:yaml.org,2002:value", "tag:yaml.org,2002:merge"
+                ):
+                    raise yaml.constructor.ConstructorError(
+                        "while constructing a mapping", node.start_mark,
+                        "expected a string key", key_node.start_mark,
+                    )
+                # SafeLoader maps '=' to a string and consumes every merge
+                # directive as the same key. Quoted '<<' remains a string.
+                merge = key_node.tag == "tag:yaml.org,2002:merge"
+                key = "<<" if merge else key_node.value
+                identity = (merge, key)
+                line = key_node.start_mark.line + 1
+                if identity in first_lines:
+                    raise DuplicateKeyError(
+                        f"Duplicate key {key!r} at line {line} "
+                        f"(first defined at line {first_lines[identity]})"
+                    )
+                first_lines[identity] = line
+                self._validate_node(value_node, active, validated)
+        active.remove(node)
+        validated.add(node)
+
+    def construct_object(self, node, deep=False):
+        try:
+            return super().construct_object(node, deep=deep)
+        except (AttributeError, IndexError, KeyError, ValueError) as exc:
+            # Explicit scalar tags can bypass PyYAML's implicit syntax checks.
+            if not isinstance(node, yaml.ScalarNode):
+                raise
+            raise yaml.constructor.ConstructorError(
+                None, None, f"invalid scalar for {node.tag}", node.start_mark
+            ) from exc
 
 
 def load_yaml_unique(stream):
-    return yaml.load(stream, Loader=UniqueKeyLoader)
+    try:
+        return yaml.load(stream, Loader=UniqueKeyLoader)
+    except RecursionError as exc:
+        raise yaml.YAMLError("YAML nesting is too deep") from exc

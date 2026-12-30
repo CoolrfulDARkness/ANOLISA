@@ -47,18 +47,18 @@ from .worker_paths import (
 #   - lmstudio [load]: No "exports" main defined in .../package.json
 #     - foo [init]: boom
 _PLUGIN_ERROR_RE = re.compile(
-    r"^[ \t]*-[ \t]+(\S+)[ \t]+\[(load|init)\]:[ \t]*(.+)$",
+    r"^[ \t]*-[ \t]+(\S+)[ \t]+\[(load|init)\]:[ \t]*(.*)$",
     re.MULTILINE,
 )
 
 # Strips ANSI CSI/OSC color & terminal control sequences before pattern matching.
 _ANSI_ESCAPE_RE = re.compile(
-    r"\x1b(?:\[[0-9;?]*[ -/]*[@-~]|\][^\x07\x1b]*(?:\x07|\x1b\\))"
+    r"(?:\x1b\[|\x9b)[0-?]*[ -/]*[@-~]"
+    r"|(?:\x1b\]|\x9d)[^\x07\x1b\x9c\r\n]*(?:\x07|\x1b\\|\x9c)"
 )
 
 # Substrings that, if present in doctor output, indicate a broken install.
 _FATAL_MARKERS = (
-    "Plugin errors:",
     "Failed to start CLI:",
     "PluginLoadFailureError",
 )
@@ -128,15 +128,19 @@ def check_openclaw_plugins(
 
     errors: list[str] = []
     for plugin, phase, msg in _PLUGIN_ERROR_RE.findall(output):
-        errors.append(f"plugin '{plugin}' failed to {phase}: {msg.strip()}")
+        detail = msg.strip() or "no diagnostic provided"
+        errors.append(f"plugin '{plugin}' failed to {phase}: {detail}")
 
     if not errors:
         # No structured plugin lines parsed, but a fatal marker may still
         # signal a broken install (e.g. CLI failed to start at all).
-        for marker in _FATAL_MARKERS:
-            if marker in output:
-                errors.append(f"openclaw reported '{marker.rstrip(':')}'")
-                break
+        if re.search(r"Plugin errors:(?![ \t]*0[ \t]*$)", output, re.MULTILINE):
+            errors.append("openclaw reported 'Plugin errors'")
+        else:
+            for marker in _FATAL_MARKERS:
+                if marker in output:
+                    errors.append(f"openclaw reported '{marker.rstrip(':')}'")
+                    break
 
     return errors
 
@@ -163,7 +167,9 @@ def check_docker() -> list[str]:
         return [f"failed to execute 'docker info': {exc}"]
 
     if proc.returncode != 0:
-        combined = _clean_cli_output(proc.stderr or proc.stdout or "").strip()
+        combined = _clean_cli_output(proc.stderr or "").strip()
+        if not combined:
+            combined = _clean_cli_output(proc.stdout or "").strip()
         detail = [line.strip() for line in combined.splitlines() if line.strip()]
         tail = detail[-1] if detail else f"exit code {proc.returncode}"
         return [f"docker daemon not reachable: {tail}"]
