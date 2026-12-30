@@ -9,7 +9,7 @@ freshness/venv/crawl workflow, and unknown flags or positionals exited 0 instead
 
 from __future__ import annotations
 
-import argparse, contextlib, io, os, shutil, subprocess, sys, tempfile, unittest
+import argparse, contextlib, io, shutil, subprocess, sys, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from typing import Sequence
@@ -38,7 +38,7 @@ def _write_reference_pages(directory: Path, stamp: datetime, count: int = REQUIR
 
 def _run_check_docs_subprocess(script_path: Path, args: Sequence[str], fake_home: Path) -> subprocess.CompletedProcess:
     """Execute check_docs.py as an isolated offline subprocess with a temporary HOME."""
-    env = dict(os.environ, HOME=str(fake_home), PYTHONDONTWRITEBYTECODE="1")
+    env = {"HOME": str(fake_home), "PYTHONDONTWRITEBYTECODE": "1"}
     return subprocess.run(
         [sys.executable, "-B", str(script_path), *args], cwd=str(fake_home), env=env, capture_output=True, text=True, timeout=15
     )
@@ -136,6 +136,7 @@ class TestCheckDocsMainArgvApi(unittest.TestCase):
     def test_main_help_and_invalid_argv_exit_before_freshness_or_crawl(self) -> None:
         cases = (
             (["--help"], 0, "usage: check_docs.py", ""), (["-h"], 0, "usage: check_docs.py", ""),
+            (["--hel"], 2, "", "unrecognized arguments:"),
             (["--bogus"], 2, "", "unrecognized arguments:"), (["--output-dir=/tmp/ignored"], 2, "", "unrecognized arguments:"),
             (["stray-positional"], 2, "", "unrecognized arguments:"), (["--", "stray"], 2, "", "unrecognized arguments:"),
         )

@@ -44,6 +44,16 @@ class TestKernelDevDocsCommands(unittest.TestCase):
         for name, required in cls.validator.REQUIRED.items():
             (docs / name).write_text("\n".join(required), encoding="utf-8")
 
+    def test_abbreviated_options_are_rejected(self) -> None:
+        for argv in (["--hel"], ["--he"], ["--help-extra"]):
+            with self.subTest(argv=argv):
+                with redirect_stderr(io.StringIO()) as stderr, self.assertRaises(
+                    SystemExit
+                ) as err:
+                    self.validator.main(argv)
+                self.assertEqual(err.exception.code, 2)
+                self.assertIn("unrecognized arguments", stderr.getvalue())
+
     def test_repository_docs_pass(self) -> None:
         self.assertEqual(self.validator.validate(), [])
 

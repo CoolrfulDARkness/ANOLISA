@@ -645,6 +645,7 @@ def _build_arg_parser() -> argparse.ArgumentParser:
     """构造 check_docs.py 命令行参数解析器。"""
     return argparse.ArgumentParser(
         prog="check_docs.py",
+        allow_abbrev=False,
         description="ANOLISA 文档时效性检查和选择脚本（检查本地静态文档与用户缓存，按需更新并返回可用文档目录）",
     )
 

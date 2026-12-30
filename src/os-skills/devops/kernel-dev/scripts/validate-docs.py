@@ -118,7 +118,9 @@ def validate(docs_dir: Path = DOCS_DIR) -> list[str]:
 
 
 def main(argv: list[str] | None = None) -> int:
-    argparse.ArgumentParser(description=__doc__).parse_args([] if argv is None else argv)
+    argparse.ArgumentParser(
+        description=__doc__, allow_abbrev=False
+    ).parse_args([] if argv is None else argv)
     errors = validate()
     if errors:
         for error in errors:
