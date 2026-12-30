@@ -41,7 +41,8 @@ use the same value when uninstalling. Start a new cosh session and run
 `INSTALL_PROFILE=user` derives its default paths from `HOME`; when `HOME` is
 unset, empty, relative or `/`, the install fails instead of writing under `/`.
 Pass `PREFIX`, `DATADIR` and `SKILLS_DIR` explicitly to install without a home
-directory.
+directory. An installation path that resolves to `/`, including repeated-slash
+forms such as `//` for `DESTDIR`, is rejected before the recipe changes files.
 
 Local system copies take precedence over RPM copies in
 `/usr/share/anolisa/skills/` when their skill names match. Use one delivery
@@ -62,6 +63,8 @@ installation made before the manifest existed therefore needs one
 are managed as a whole and replaced on every install, so keep personal files out
 of them and give your own skills a different name. If an install fails or is
 interrupted, it puts the previous skills back and leaves the manifest unchanged.
+If the existing manifest cannot be read, the install fails before replacing the
+receipt, so earlier entries and their skills stay recorded.
 An interruption after the manifest has recorded the new skills keeps them
 installed instead and asks you to run `make install` again to finish.
 When it cannot undo a step, for example because the collection directory

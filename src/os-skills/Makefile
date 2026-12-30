@@ -62,6 +62,13 @@ check-layout:
 		case "$$path" in /*) ;; *) echo "Installation path must be absolute: $$path" >&2; exit 1 ;; esac; \
 		case "/$$path/" in */../*|*/./*) echo "Installation path contains a dot segment: $$path" >&2; exit 1 ;; esac; \
 	done
+	@for entry in "DESTDIR=$(DESTDIR)" "PREFIX=$(PREFIX)" "DATADIR=$(DATADIR)" "SKILLS_DIR=$(SKILLS_DIR)" "COMPONENT_DIR=$(COMPONENT_DIR)" "MANIFEST=$(MANIFEST)"; do \
+		name=$${entry%%=*}; \
+		value=$${entry#*=}; \
+		case "$$value" in '') continue ;; esac; \
+		normalized=$$(printf '%s\n' "$$value" | sed 's#//*#/#g'); \
+		if [ "$$normalized" = / ]; then echo "$$name must not resolve to /: $$value" >&2; exit 1; fi; \
+	done
 
 build:
 	@echo "os-skills has no compile step"
@@ -167,7 +174,8 @@ install: check-layout check-python
 		printf '%s\n' "$$skill_name" >> "$(DESTDIR)$(MANIFEST).new" || restore; \
 	done < "$$stage/.names"; \
 	if [ -f "$(DESTDIR)$(MANIFEST)" ]; then \
-		cat "$(DESTDIR)$(MANIFEST).new" "$(DESTDIR)$(MANIFEST)" | LC_ALL=C sort -u > "$(DESTDIR)$(MANIFEST).tmp" || restore; \
+		cat "$(DESTDIR)$(MANIFEST).new" "$(DESTDIR)$(MANIFEST)" > "$$stage/.receipt" || restore; \
+		LC_ALL=C sort -u "$$stage/.receipt" > "$(DESTDIR)$(MANIFEST).tmp" || restore; \
 	else \
 		LC_ALL=C sort -u "$(DESTDIR)$(MANIFEST).new" > "$(DESTDIR)$(MANIFEST).tmp" || restore; \
 	fi; \
