@@ -15,10 +15,14 @@
 """Tests for agent run metadata collection."""
 
 from collections.abc import Mapping
+from unittest.mock import Mock
 
 import pytest
 
+from swe_runner.agents import input_manifest
 from swe_runner.agents import metadata as metadata_module
+from swe_runner.agents.input_manifest import CollectedInputManifest
+from swe_runner.agents.lifecycle import PreparedAgentRun
 from swe_runner.agents.metadata import CollectedMetadata, collect_result_metadata
 
 
@@ -81,3 +85,40 @@ def test_collect_result_metadata_dedupes_legacy_and_descriptor_collectors(monkey
 
     assert calls == ["once"]
     assert collected.instance_result_fields == {"custom": "1"}
+
+
+def test_input_manifest_preserves_files_when_collectors_reuse_a_dict(monkeypatch: pytest.MonkeyPatch) -> None:
+    details = {"path": "prompt.txt"}
+
+    def prompt(_prepared: PreparedAgentRun, _metadata: Mapping[str, object]) -> CollectedInputManifest:
+        return CollectedInputManifest(files={"prompt": details})
+
+    def config(_prepared: PreparedAgentRun, _metadata: Mapping[str, object]) -> CollectedInputManifest:
+        details["path"] = "config.json"
+        return CollectedInputManifest(files={"config": details})
+
+    monkeypatch.setattr(input_manifest, "iter_input_manifest_collectors", lambda: (prompt, config))
+    monkeypatch.setattr(input_manifest, "_LEGACY_REGISTERED_COLLECTORS", [])
+
+    manifest = input_manifest.collect_input_manifest(Mock(spec=PreparedAgentRun), {})
+
+    assert manifest.files == {"prompt": {"path": "prompt.txt"}, "config": {"path": "config.json"}}
+
+
+def test_input_manifest_merges_reused_sections_in_registration_order(monkeypatch: pytest.MonkeyPatch) -> None:
+    limits = {"timeout": 30, "max_turns": 5}
+
+    def defaults(_prepared: PreparedAgentRun, _metadata: Mapping[str, object]) -> CollectedInputManifest:
+        return CollectedInputManifest(sections={"limits": limits})
+
+    def overrides(_prepared: PreparedAgentRun, _metadata: Mapping[str, object]) -> CollectedInputManifest:
+        limits.clear()
+        limits["max_turns"] = 10
+        return CollectedInputManifest(sections={"limits": limits})
+
+    monkeypatch.setattr(input_manifest, "iter_input_manifest_collectors", lambda: (defaults,))
+    monkeypatch.setattr(input_manifest, "_LEGACY_REGISTERED_COLLECTORS", [overrides])
+
+    manifest = input_manifest.collect_input_manifest(Mock(spec=PreparedAgentRun), {})
+
+    assert manifest.sections == {"limits": {"timeout": 30, "max_turns": 10}}
