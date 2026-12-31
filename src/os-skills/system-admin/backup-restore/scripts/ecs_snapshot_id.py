@@ -78,13 +78,17 @@ def emit(value: str) -> None:
             buffer.flush()
     except OSError:
         # Python flushes sys.stdout at shutdown; point it at devnull so a
-        # closed pipe cannot raise again and change the exit status.
+        # closed pipe cannot raise again and change the exit status. When fd 1
+        # is already closed, os.open() returns fd 1 itself, so keep it open as
+        # devnull.
         try:
+            target = sys.stdout.fileno()
             devnull = os.open(os.devnull, os.O_WRONLY)
-            try:
-                os.dup2(devnull, sys.stdout.fileno())
-            finally:
-                os.close(devnull)
+            if devnull != target:
+                try:
+                    os.dup2(devnull, target)
+                finally:
+                    os.close(devnull)
         except (AttributeError, OSError, ValueError):
             pass
         sys.exit(write_error)

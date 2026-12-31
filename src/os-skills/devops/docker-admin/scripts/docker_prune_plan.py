@@ -333,11 +333,13 @@ def _report_stdout_failure(error):
     """Report a failed stdout write and keep shutdown from raising again."""
     sys.stderr.write("error: cannot write prune plan: %s\n" % error)
     try:
+        target = sys.stdout.fileno()
         devnull = os.open(os.devnull, os.O_WRONLY)
-        try:
-            os.dup2(devnull, sys.stdout.fileno())
-        finally:
-            os.close(devnull)
+        if devnull != target:
+            try:
+                os.dup2(devnull, target)
+            finally:
+                os.close(devnull)
     except (AttributeError, OSError, ValueError):
         pass
     return 1
@@ -353,11 +355,14 @@ def _run_cli(argv=None):
         if exc.code not in (None, 0):
             raise
         code = 0
-    if sys.stdout is not None:
-        try:
-            sys.stdout.flush()
-        except OSError as exc:
-            return _report_stdout_failure(exc)
+    if code != 0:
+        return code
+    if sys.stdout is None:
+        return _report_stdout_failure(OSError("stdout is unavailable"))
+    try:
+        sys.stdout.flush()
+    except OSError as exc:
+        return _report_stdout_failure(exc)
     return code
 
 

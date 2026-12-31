@@ -433,11 +433,13 @@ def _default_working_dir():
 def _silence_stdout():
     """Point stdout at devnull so the shutdown flush cannot raise again."""
     try:
+        target = sys.stdout.fileno()
         devnull = os.open(os.devnull, os.O_WRONLY)
-        try:
-            os.dup2(devnull, sys.stdout.fileno())
-        finally:
-            os.close(devnull)
+        if devnull != target:
+            try:
+                os.dup2(devnull, target)
+            finally:
+                os.close(devnull)
     except (AttributeError, OSError, ValueError):
         pass
 
@@ -469,11 +471,12 @@ def _run_cli(argv=None):
         if exc.code not in (None, 0):
             raise
         code = 0
-    if sys.stdout is not None:
-        try:
-            sys.stdout.flush()
-        except OSError as exc:
-            return _report_stdout_failure(exc)
+    if sys.stdout is None:
+        return _report_stdout_failure(OSError("stdout is unavailable"))
+    try:
+        sys.stdout.flush()
+    except OSError as exc:
+        return _report_stdout_failure(exc)
     return code
 
 

@@ -17,6 +17,7 @@ echo "$JSON" | python3 scripts/json_get.py 'Disks.Disk'
 - JSON 解析失败时输出 `json_get: invalid JSON: ...` 并以状态 1 退出。
 - JSON 对象包含重复键（包括嵌套对象或未选中字段中的重复键）时输出 `json_get: invalid JSON: duplicate JSON key` 并以状态 1 退出，不会静默采用最后一个值。
 - 参数数量错误时输出用法并以状态 2 退出。
+- 标准输出写入失败（例如管道断开或 fd 1 被关闭）时向 stderr 输出 `error: cannot write JSON value: ...`（`--help` 为 `error: cannot write usage text: ...`）并以状态 1 退出，不打印 Traceback 或 `Exception ignored`。
 - 脚本强制以 UTF-8 解码标准输入、以 UTF-8 输出标准输出，不受 `LANG`、`LC_ALL` 或 `PYTHONIOENCODING` 等调用方设置影响：字段值包含中文或 emoji 时，即使外层环境把 stdio 设为 `ascii`/GBK，也能正常读取并原样输出。
 - 标准输入不是合法 UTF-8 时输出 `json_get: invalid JSON: ...`（解码错误）并以状态 1 退出，不打印 Traceback。
 - 标准输入缺失（例如标准输入已关闭）时输出 `json_get: stdin is unavailable`；标准输入不可读时输出 `json_get: cannot read stdin: ...`；读取结果既不是文本也不是字节时输出 `json_get: stdin is not text or bytes`。这些情况都以状态 1 退出，不打印 Traceback。
