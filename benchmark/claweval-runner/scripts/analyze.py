@@ -49,6 +49,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from cli_output import is_stdout_failure, run_cli
 from generate_trial_reports import _valid_classification, parse_classification
 from report_formatting import (
     build_table as build_summary_table,
@@ -1087,8 +1088,16 @@ Examples:
     print(summary_text)
 
 
-if __name__ == "__main__":
+def _run_main():
     try:
         main()
-    except (OSError, ValueError, RuntimeError, yaml.YAMLError) as error:
+    except OSError as error:
+        if is_stdout_failure(error):
+            raise
         sys.exit(f"Error: cannot generate trial reports: {error}")
+    except (ValueError, RuntimeError, yaml.YAMLError) as error:
+        sys.exit(f"Error: cannot generate trial reports: {error}")
+
+
+if __name__ == "__main__":
+    raise SystemExit(run_cli(_run_main))

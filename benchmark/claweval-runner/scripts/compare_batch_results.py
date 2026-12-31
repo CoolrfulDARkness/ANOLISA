@@ -32,6 +32,7 @@ from typing import IO, Any, TextIO
 _SCRIPT_DIR = str(Path(__file__).resolve().parent)
 if _SCRIPT_DIR not in sys.path:
     sys.path.insert(0, _SCRIPT_DIR)
+from cli_output import is_stdout_failure, run_cli  # noqa: E402
 from comparison_paths import resolve_file_path, validate_parent_ancestors  # noqa: E402
 
 COLUMNS = (
@@ -395,11 +396,15 @@ def main(argv: list[str] | None = None) -> int:
             _write_rows(sys.stdout, rows)
         else:
             write_comparison(args.output, (args.baseline, args.candidate), rows)
+    except BrokenPipeError:
+        raise
     except (BatchComparisonError, OSError) as error:
+        if is_stdout_failure(error):
+            raise
         print(f"Cannot compare batches: {error}", file=sys.stderr)
         return 1
     return 0
 
 
 if __name__ == "__main__":
-    raise SystemExit(main())
+    raise SystemExit(run_cli(main))

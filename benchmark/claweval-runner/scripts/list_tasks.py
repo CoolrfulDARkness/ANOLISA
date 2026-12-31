@@ -34,6 +34,7 @@ TASKS_DIR = REPO_ROOT / "claw-eval" / "tasks"
 if str(SCRIPT_DIR) not in sys.path:
     sys.path.insert(0, str(SCRIPT_DIR))
 
+from cli_output import run_cli  # noqa: E402
 from task_paths import expand_script_path, has_control_chars, validate_dir_target  # noqa: E402
 
 
@@ -306,4 +307,4 @@ def main() -> None:
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(run_cli(main))
