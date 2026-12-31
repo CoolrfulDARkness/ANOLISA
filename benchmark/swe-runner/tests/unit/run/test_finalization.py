@@ -19,6 +19,8 @@ from __future__ import annotations
 from pathlib import Path
 from unittest.mock import Mock, patch
 
+import pytest
+
 from swe_runner.agents import PreparedAgentRun
 from swe_runner.common.models import AgentResult, Settings, SWEInstance
 from swe_runner.run.execution.finalization import finalize_instance_result
@@ -124,9 +126,19 @@ def test_finalize_patch_error_returns_post_processing_failure_and_cleans_up() ->
     cleanup.assert_called_once_with()
 
 
-def test_finalize_inside_caller_except_uses_normal_cleanup_and_propagates_interrupt() -> None:
-    import pytest
+def test_finalize_patch_error_escapes_instance_id_only_in_log(caplog: pytest.LogCaptureFixture) -> None:
+    prepared = _prepared(Mock())
+    prepared.instance.instance_id = "case\nnext"
+    agent_result = AgentResult(raw_output="ok", patch=None, success=True, duration_seconds=1.0)
 
+    with patch("swe_runner.run.execution.finalization.patches.extract_patch", side_effect=OSError()) as extract:
+        finalize_instance_result(agent_name="cosh", prepared=prepared, agent_result=agent_result)
+
+    assert extract.call_args.kwargs["instance_id"] == "case\nnext"
+    assert r"INSTANCE_POST_FAILED instance=case\x0anext agent=cosh" in caplog.messages
+
+
+def test_finalize_inside_caller_except_uses_normal_cleanup_and_propagates_interrupt() -> None:
     cleanup = Mock()
     prepared = _prepared(cleanup)
     agent_result = AgentResult(raw_output="ok", patch=None, success=True, duration_seconds=1.0)

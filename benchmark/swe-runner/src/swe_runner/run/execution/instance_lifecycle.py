@@ -24,6 +24,7 @@ from pathlib import Path
 from swe_runner.agents import AgentAdapter, PreparedAgentRun
 from swe_runner.common.models import AgentResult, InstanceResult, Settings, SWEInstance
 from swe_runner.common.path_validation import resolve_directory_path
+from swe_runner.run.execution.batch_progress import sanitize_instance_id
 from swe_runner.run.execution.complete import complete_instance_run
 from swe_runner.run.io.artifacts import RunArtifacts, merge_metadata
 from swe_runner.run.io.input_manifest import write_input_manifest
@@ -54,7 +55,7 @@ class InstanceRunLifecycle:
         thread_name = threading.current_thread().name
         logger.info(
             "INSTANCE_START instance=%s thread=%s agent=%s",
-            instance.instance_id,
+            sanitize_instance_id(instance.instance_id),
             thread_name,
             self._agent.name,
         )
@@ -91,7 +92,11 @@ class InstanceRunLifecycle:
         try:
             return self._agent.prepare(instance, self._settings), ""
         except Exception as exc:
-            logger.exception("AGENT_PREPARE_FAILED instance=%s agent=%s", instance.instance_id, self._agent.name)
+            logger.exception(
+                "AGENT_PREPARE_FAILED instance=%s agent=%s",
+                sanitize_instance_id(instance.instance_id),
+                self._agent.name,
+            )
             return None, f"Prepare error: {_format_exception(exc)}"
 
     def _write_input_manifest(self, prepared: PreparedAgentRun) -> str | None:
@@ -99,7 +104,9 @@ class InstanceRunLifecycle:
             manifest_path = write_input_manifest(self._output_dir, agent_name=self._agent.name, prepared=prepared)
         except Exception as exc:
             logger.exception(
-                "INPUT_MANIFEST_FAILED instance=%s agent=%s", prepared.instance.instance_id, self._agent.name
+                "INPUT_MANIFEST_FAILED instance=%s agent=%s",
+                sanitize_instance_id(prepared.instance.instance_id),
+                self._agent.name,
             )
             return f"Input manifest error: {_format_exception(exc)}"
 
@@ -111,11 +118,12 @@ class InstanceRunLifecycle:
         return None
 
     def _invoke_agent(self, prepared: PreparedAgentRun, thread_name: str) -> AgentResult:
+        log_instance_id = sanitize_instance_id(prepared.instance.instance_id)
         start_time = time.monotonic()
         try:
             logger.info(
                 "AGENT_INVOKE instance=%s agent=%s thread=%s timeout=%ss step_limit=%s",
-                prepared.instance.instance_id,
+                log_instance_id,
                 self._agent.name,
                 thread_name,
                 prepared.timeout,
@@ -126,7 +134,7 @@ class InstanceRunLifecycle:
             duration = round(time.monotonic() - start_time, 2)
             logger.exception(
                 "AGENT_FAILED instance=%s agent=%s thread=%s duration=%.2fs",
-                prepared.instance.instance_id,
+                log_instance_id,
                 self._agent.name,
                 thread_name,
                 duration,
@@ -143,7 +151,7 @@ class InstanceRunLifecycle:
 
         logger.info(
             "AGENT_FINISH instance=%s agent=%s thread=%s success=%s duration=%.2fs",
-            prepared.instance.instance_id,
+            log_instance_id,
             self._agent.name,
             thread_name,
             agent_result.success,
@@ -173,7 +181,7 @@ class InstanceRunLifecycle:
     def _log_end(self, result: InstanceResult, thread_name: str) -> None:
         logger.info(
             "INSTANCE_END instance=%s thread=%s success=%s has_patch=%s output_dir=%s",
-            result.instance.instance_id,
+            sanitize_instance_id(result.instance.instance_id),
             thread_name,
             result.success,
             result.agent_result.patch is not None,

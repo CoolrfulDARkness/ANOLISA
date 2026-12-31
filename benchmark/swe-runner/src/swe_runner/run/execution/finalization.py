@@ -21,6 +21,7 @@ import logging
 import swe_runner.run.workspace.patches as patches
 from swe_runner.agents import PreparedAgentRun
 from swe_runner.common.models import AgentResult, InstanceResult, Prediction
+from swe_runner.run.execution.batch_progress import sanitize_instance_id
 
 logger = logging.getLogger(__name__)
 
@@ -70,7 +71,11 @@ def finalize_instance_result(
         completed = True
         return result
     except Exception as exc:
-        logger.exception("INSTANCE_POST_FAILED instance=%s agent=%s", prepared.instance.instance_id, agent_name)
+        logger.exception(
+            "INSTANCE_POST_FAILED instance=%s agent=%s",
+            sanitize_instance_id(prepared.instance.instance_id),
+            agent_name,
+        )
         error_msg = (
             f"{agent_result.error}; Post-processing error: {exc}"
             if agent_result.error
@@ -105,4 +110,4 @@ def _cleanup_after_result(prepared: PreparedAgentRun) -> None:
     try:
         prepared.cleanup()
     except Exception:
-        logger.exception("INSTANCE_CLEANUP_FAILED instance=%s", prepared.instance.instance_id)
+        logger.exception("INSTANCE_CLEANUP_FAILED instance=%s", sanitize_instance_id(prepared.instance.instance_id))

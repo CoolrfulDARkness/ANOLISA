@@ -180,6 +180,22 @@ def test_completed_run_saves_results_and_predictions_in_injected_store(tmp_path:
     assert not (tmp_path / "results").exists()
 
 
+def test_lifecycle_escapes_instance_id_only_in_logs(tmp_path: Path, caplog: pytest.LogCaptureFixture) -> None:
+    instance = _instance("case\nnext")
+    lifecycle = InstanceRunLifecycle(FakeAdapter(), Settings(), tmp_path, output_store=Mock())
+    with (
+        caplog.at_level("INFO", logger="swe_runner.run.execution.instance_lifecycle"),
+        patch("swe_runner.run.execution.instance_lifecycle.write_input_manifest", return_value=tmp_path / "manifest"),
+        patch("swe_runner.run.workspace.patches.extract_patch", return_value="my-patch"),
+    ):
+        result = lifecycle.run(instance)
+
+    assert result.prediction is not None
+    assert result.prediction.instance_id == "case\nnext"
+    for event in ("INSTANCE_START", "AGENT_INVOKE", "AGENT_FINISH", "INSTANCE_END"):
+        assert any(message.startswith(rf"{event} instance=case\x0anext ") for message in caplog.messages)
+
+
 def test_agent_failure_is_passed_to_finalizer_with_prepared_metadata(tmp_path: Path) -> None:
     instance = _instance()
     prepared = _prepared(instance)

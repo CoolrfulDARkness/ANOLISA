@@ -26,7 +26,7 @@ from pathlib import Path
 from swe_runner.agents import AgentAdapter
 from swe_runner.common.models import AgentConfig, InstanceResult, Settings, SWEInstance
 from swe_runner.common.path_validation import resolve_directory_path
-from swe_runner.run.execution.batch_progress import BatchProgressReporter, RichBatchProgress
+from swe_runner.run.execution.batch_progress import BatchProgressReporter, RichBatchProgress, sanitize_instance_id
 from swe_runner.run.execution.instance_runner import run_instance
 from swe_runner.run.io.output_store import RunOutputStore
 
@@ -138,7 +138,7 @@ class Orchestrator:
                     return None
                 logger.info(
                     "BATCH_WORKER_PICK instance=%s workers=%s thread=%s",
-                    instance.instance_id,
+                    sanitize_instance_id(instance.instance_id),
                     workers,
                     threading.current_thread().name,
                 )
@@ -164,7 +164,7 @@ class Orchestrator:
                         break
                     logger.info(
                         "BATCH_SUBMIT instance=%s workers=%s",
-                        instance.instance_id,
+                        sanitize_instance_id(instance.instance_id),
                         workers,
                     )
                     futures.append(executor.submit(_process, instance))

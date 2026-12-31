@@ -744,6 +744,30 @@ def test_run_batch_concurrent_worker_error_skips_unstarted_instances(tmp_path: P
     mock_post.assert_called_once_with()
 
 
+@pytest.mark.parametrize(
+    ("instance_id", "logged_id"),
+    [
+        pytest.param("case\nnext", r"case\x0anext", id="newline"),
+        pytest.param(r"case\x0anext", r"case\\x0anext", id="literal-escape"),
+    ],
+)
+def test_run_batch_escapes_instance_id_in_logs(
+    tmp_path: Path, caplog: pytest.LogCaptureFixture, instance_id: str, logged_id: str
+) -> None:
+    orchestrator = Orchestrator(FakeAdapter())
+    instance = make_instance(instance_id)
+    with (
+        caplog.at_level("INFO", logger="swe_runner.run.execution.orchestrator"),
+        patch.object(orchestrator, "run_single", return_value=_ok_result(instance)) as run_single,
+    ):
+        results = orchestrator.run_batch([instance], tmp_path)
+
+    assert run_single.call_args.args[0].instance_id == instance_id
+    assert results[0].success and results[0].instance.instance_id == instance_id
+    for event in ("BATCH_SUBMIT", "BATCH_WORKER_PICK"):
+        assert any(message.startswith(f"{event} instance={logged_id} ") for message in caplog.messages)
+
+
 def test_run_batch_progress_escapes_instance_id(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
     orchestrator = Orchestrator(FakeAdapter(output=SAMPLE_DIFF))
     instance = make_instance("case\nnext")
