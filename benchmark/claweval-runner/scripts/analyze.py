@@ -810,6 +810,7 @@ def _publish_aggregates(stage: Path, targets: list[Path]) -> None:
 def main():
     parser = argparse.ArgumentParser(
         description="One-click analysis: generate trial reports + summary table from trace directory.",
+        allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
