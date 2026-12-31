@@ -668,6 +668,7 @@ def print_summary(model: dict, judge: dict, user_agent_model: dict):
 def main():
     parser = argparse.ArgumentParser(
         description="Configure model settings for claw-eval",
+        allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:

@@ -299,6 +299,7 @@ def run(targets: list[dict], timeout: float, max_tokens: int) -> int:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         description="Quickly verify model API keys with a tiny chat completion.",
+        allow_abbrev=False,
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
