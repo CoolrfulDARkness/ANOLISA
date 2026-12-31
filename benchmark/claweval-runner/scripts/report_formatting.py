@@ -422,8 +422,25 @@ def pass_count_bounds(
     return minimum, maximum
 
 
+def validate_task_grade_fields(task: dict[str, Any]) -> None:
+    """Reject malformed grade fields before any reader reports a batch."""
+    task_id = task.get("task_id")
+    for field in ("avg_score", "pass_at_1", "pass_hat_k"):
+        value = task.get(field)
+        if value is not None and (
+            type(value) not in (int, float)
+            or not -sys.float_info.max <= value <= sys.float_info.max
+        ):
+            raise ValueError(f"invalid {field} for task {task_id!r}")
+    passed = task.get("avg_passed")
+    if passed is not None and type(passed) is not bool:
+        raise ValueError(f"invalid avg_passed for task {task_id!r}")
+
+
 def validate_task_grade(task: dict[str, Any]) -> None:
     """Check reported grades for one task using the runner's scored attempts."""
+    validate_task_grade_fields(task)
+    passed = task.get("avg_passed")
     trials = [] if task.get("error") else task.get("trials", [])
     scores = []
     for index, trial in enumerate(trials):
@@ -438,16 +455,11 @@ def validate_task_grade(task: dict[str, Any]) -> None:
             raise ValueError(f"invalid task_score for task {task['task_id']!r} at trials[{index}]")
         scores.append(score)
     average = task.get("avg_score")
-    passed = task.get("avg_passed")
     if (not trials and not task.get("error")) or None in scores:
         # The runner applies its cutoff to the published average. That
         # comparison survives archiving even when the raw mean is lost.
         if average is None or passed is None:
             return
-        if type(average) not in (int, float) or not (
-            -sys.float_info.max <= average <= sys.float_info.max
-        ):
-            raise ValueError(f"invalid avg_score for task {task['task_id']!r}")
         if passed != (average >= 0.75):
             raise ValueError(
                 f"avg_passed disagrees with avg_score for task {task['task_id']!r}"

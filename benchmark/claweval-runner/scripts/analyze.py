@@ -79,6 +79,7 @@ from report_formatting import (
     validate_pass_rate,
     validate_sum_markers,
     validate_task_grade,
+    validate_task_grade_fields,
 )
 
 from report_paths import (
@@ -985,6 +986,8 @@ Examples:
         with open(batch_results_path, encoding="utf-8-sig") as f:
             data = load_batch_results(f)
         validate_pass_flags(data)
+        for task in data:
+            validate_task_grade_fields(task)
         totals = _trial_totals(data)
     except ValueError as error:
         sys.exit(f"Error: batch_results.json: {error}")

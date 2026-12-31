@@ -80,6 +80,7 @@ from report_formatting import (
     validate_pass_rate,
     validate_sum_markers,
     validate_task_grade,
+    validate_task_grade_fields,
 )
 from run_task_compare import (
     CLAW_EVAL_DIR,
@@ -374,6 +375,7 @@ def _check_batch_artifacts(
             if task_id not in by_id:
                 raise ValueError(f"missing task {task_id}")
             row = by_id[task_id]
+            validate_task_grade_fields(row)
             entries = row.get("trials", [])
             if len(entries) != trials:
                 raise ValueError(f"{task_id}: expected {trials} trials")

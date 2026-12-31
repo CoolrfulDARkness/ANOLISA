@@ -59,6 +59,7 @@ from report_formatting import (
     trial_totals,
     unique_batch_fields,
     validate_pass_flags,
+    validate_task_grade_fields,
 )
 
 from report_paths import (
@@ -320,6 +321,8 @@ def main():
     try:
         data = load_data(input_file)
         validate_pass_flags(data)
+        for task in data:
+            validate_task_grade_fields(task)
         trial_totals(data)  # Check the same measurements as the structured report.
     except ValueError as error:
         sys.exit(f"Error: batch_results.json: {error}")
